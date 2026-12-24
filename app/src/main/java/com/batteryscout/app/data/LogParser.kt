@@ -4,10 +4,6 @@ import com.batteryscout.app.data.model.ChargerEvent
 import com.batteryscout.app.data.model.ChgUsbSample
 import com.batteryscout.app.data.model.FuelGaugeSample
 import com.batteryscout.app.data.model.LogEntry
-import java.time.DateTimeException
-import java.time.LocalDateTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 /**
  * Flyme mpower 日志解析器。
@@ -20,8 +16,6 @@ import java.time.format.DateTimeFormatter
  * 畸形 / 不完整行一律返回 null（由调用方跳过），不抛异常。
  */
 object LogParser {
-    private val TS_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-
     private const val TS_GROUP = "\\[(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})\\]\\[(\\d+)\\]\\[mpower\\]"
 
     private val FUEL_GAUGE_REGEX = Regex(
@@ -52,7 +46,7 @@ object LogParser {
         val ts = g[1]
         return FuelGaugeSample(
             ts = ts,
-            epochSec = parseEpochSec(ts) ?: return null,
+            epochSec = LogTime.parseUtc(ts) ?: return null,
             pid = g[2].toLong(),
             uiSoc = g[3].toInt(),
             status = g[4],
@@ -75,7 +69,7 @@ object LogParser {
         val ts = g[1]
         return ChgUsbSample(
             ts = ts,
-            epochSec = parseEpochSec(ts) ?: return null,
+            epochSec = LogTime.parseUtc(ts) ?: return null,
             pid = g[2].toLong(),
             usbOnline = g[3].toInt(),
             realType = g[4],
@@ -94,16 +88,14 @@ object LogParser {
         val ts = g[1]
         return ChargerEvent(
             ts = ts,
-            epochSec = parseEpochSec(ts) ?: return null,
+            epochSec = LogTime.parseUtc(ts) ?: return null,
             pid = g[2].toLong(),
             usbIn = g[3].toInt(),
             wlsIn = g[4].toInt(),
         )
     }
 
-    private fun parseEpochSec(ts: String): Long? = try {
-        LocalDateTime.parse(ts, TS_FORMATTER).toEpochSecond(ZoneOffset.UTC)
-    } catch (e: DateTimeException) {
-        null
-    }
+    // 不认识的 mpower 事件也可能是日志首尾；只读取合法事件头，不参与电池指标统计。
+    private val eventHeader = Regex("^$TS_GROUP" + """\[[^\[\]]+\]\s+\S""")
+    fun eventTime(line: String): Long? = eventHeader.find(line)?.groupValues?.get(1)?.let(LogTime::parseUtc)
 }

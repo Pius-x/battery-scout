@@ -98,6 +98,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 eff = row.getInt(6),
                 coverageMinutes = row.optInt(7, -1),
                 resistance = row.optInt(8, 0).takeIf { it > 0 },
+                legacyUtc = row.optBoolean(9, true),
             )
         }
     }
@@ -108,12 +109,12 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         for (day in days) {
             rows.put(JSONArray().put(day.d).put(day.fcc).put(day.cycle).put(day.tAvg.takeIf { it.isFinite() })
                 .put(day.charges).put(day.avgW).put(day.eff)
-                .put(day.coverageMinutes).put(day.resistance))
+                .put(day.coverageMinutes).put(day.resistance).put(day.legacyUtc))
         }
         dataStore.edit { prefs ->
             check(prefs[TREE_URI_KEY] == source)
             prefs[stringPreferencesKey("trend:$source")] = rows.toString()
-            prefs[LAST_SYNC] = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+            prefs[LAST_SYNC] = LocalDateTime.now(LogTime.zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
         }
         return days
     }

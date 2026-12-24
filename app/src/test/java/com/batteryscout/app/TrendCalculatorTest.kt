@@ -57,6 +57,12 @@ class TrendCalculatorTest {
         assertEquals(listOf("2026-12-22"), result.series.map { it.d })
         assertEquals(1, result.validDays)
         assertEquals(4, TrendCalculator.calculate(days, 7, TrendMetric.FCC).validDays)
+
+        val temperature = TrendCalculator.calculate(days, 4, TrendMetric.T_AVG)
+        assertEquals(listOf(30.2, 29.2, 30.9, 29.1), temperature.series.map { it.y })
+        assertEquals(4, temperature.summary.partialTemperatureDays)
+        assertEquals(listOf(1.64, 1.46, 1.47, 1.26), TrendCalculator.series(days, 4, TrendMetric.AVG_W).map { it.y })
+        assertEquals(listOf(1311.0, 1312.0, 1313.0, 1314.0), TrendCalculator.series(days, 4, TrendMetric.CYCLE).map { it.y })
     }
 
     @Test

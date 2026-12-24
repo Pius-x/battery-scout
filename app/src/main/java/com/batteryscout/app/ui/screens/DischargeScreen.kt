@@ -121,7 +121,7 @@ fun DischargeScreen(
                 )
                 Spacer(Modifier.height(3.dp))
                 BsText(
-                    text = "${Format.sliceTs(s.firstTs, 5, 10)} → ${Format.sliceTs(s.lastTs, 5, 10)} · 放电 $disHours 小时",
+                    text = s.timeRange,
                     fontSize = 11.5.sp,
                     color = BatteryScoutColors.Muted,
                     lineHeight = 15.sp,

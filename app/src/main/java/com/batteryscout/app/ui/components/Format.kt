@@ -42,9 +42,13 @@ object Format {
         return "${minutes / 60}h${(minutes % 60).toString().padStart(2, '0')}m"
     }
 
-    /** 对应原型 JS 字符串 `s.slice(start, end)`（越界时安全退回原串）。 */
-    fun sliceTs(ts: String, from: Int, to: Int): String =
-        if (ts.length >= to && from >= 0 && from <= to) ts.substring(from, to) else ts
+    fun duration(seconds: Long): String =
+        "${seconds / 3600} 小时 ${seconds / 60 % 60} 分 ${seconds % 60} 秒"
+
+    fun sessionRange(start: String, end: String): String {
+        val sameDay = start.substringBefore(' ') == end.substringBefore(' ')
+        return "$start → ${if (sameDay) end.substringAfter(' ') else end}"
+    }
 
     /** 分钟转小时字符串（默认 1 位小数，如 418 → "7.0"）。 */
     fun minutesToHours(minutes: Int, decimals: Int = 1): String =

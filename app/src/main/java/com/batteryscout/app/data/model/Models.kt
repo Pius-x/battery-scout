@@ -7,6 +7,7 @@ const val INVALID_TTF_TTE_PLACEHOLDER = 3_932_100
 data class LogFile(
     val name: String,
     val content: String,
+    val modifiedMillis: Long? = null,
 ) : java.io.Serializable
 
 /** 三种 mpower 日志行的公共字段。 */
@@ -107,7 +108,7 @@ data class BatterySummary(
     val chargerRows: Int,
     val firstTs: String,
     val lastTs: String,
-    val spanHours: Int,
+    val spanSeconds: Long,
     val fcc: Int,
     val cycleStart: Int,
     val cycleEnd: Int,
@@ -141,7 +142,9 @@ data class BatterySummary(
     val dischargeHotMinutes: List<Int> = listOf(0, 0),
     val loadMinutes: List<Int> = List(6) { 0 },
     val resistanceBaseline: Double? = null,
-) : java.io.Serializable
+) : java.io.Serializable {
+    val timeRange: String get() = com.batteryscout.app.data.LogTime.label(firstTs, lastTs)
+}
 
 /** 充电会话曲线上的一个点（m 为相对会话开始的分钟数）。 */
 data class SessionPoint(
@@ -225,6 +228,7 @@ data class TrendDay(
     /** -1 为历史未知，0 表示无有效区间，此时 tAvg 仅为占位。 */
     val coverageMinutes: Int = -1,
     val resistance: Int? = null,
+    val legacyUtc: Boolean = false,
 ) : java.io.Serializable
 
 /** 日志目录中的一个文件（「选择日志目录」弹层列表行）：lines 为非空行数，isLog 表示是否为 mpower 日志。 */

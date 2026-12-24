@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.batteryscout.app.data.HealthCalculator
@@ -62,7 +61,6 @@ import com.batteryscout.app.ui.components.ThresholdBadge
 @Composable
 fun OverviewScreen(
     data: BatteryData,
-    logDir: String,
     designCapacity: Int,
     onRefresh: () -> Unit,
     refreshing: Boolean,
@@ -105,15 +103,13 @@ fun OverviewScreen(
                     lineHeight = 25.sp,
                 )
                 Spacer(Modifier.height(3.dp))
-                val subtitle = "$logDir · ${summary.files} 个文件 · " +
-                    "${Format.sliceTs(summary.firstTs, 5, 16)} → ${Format.sliceTs(summary.lastTs, 5, 16)}"
                 BsText(
-                    text = subtitle,
+                    text = summary.timeRange,
+                    modifier = Modifier.testTag("log_time_range"),
                     fontSize = 11.5.sp,
                     color = BatteryScoutColors.Muted,
                     lineHeight = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -138,7 +134,7 @@ fun OverviewScreen(
         BsCard {
             CardHead(
                 title = "最新状态",
-                trailing = "${Format.sliceTs(summary.latest.ts, 5, 16)} 快照",
+                trailing = "${summary.latest.ts.drop(5)} 快照",
             )
             LatestStatusBody(summary.latest)
         }

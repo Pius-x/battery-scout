@@ -84,6 +84,10 @@ fun TrendScreen(
             else -> "已持久化 ${trend.size} 天摘要 · 截至 $latest"
         }
         BsText(subtitle, Modifier.padding(vertical = 8.dp), color = BatteryScoutColors.Muted, fontSize = 12.sp)
+        if (remember(trend) { trend.any { it.legacyUtc } }) {
+            BsText("部分历史摘要仍按 UTC 分日，重新读取对应原始日志后将按 UTC+8 更新。",
+                Modifier.padding(bottom = 8.dp), color = BatteryScoutColors.Muted, fontSize = 11.sp)
+        }
         BsCard {
             SyncToggleRow(
                 title = "后台采集",

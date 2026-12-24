@@ -93,19 +93,22 @@ class LogRepository(context: Context, private val settingsStore: SettingsStore) 
 
     private suspend fun readTree(tree: Uri): LoadedLogs {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
-        val documents = mutableListOf<Pair<String, Uri>>()
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_LAST_MODIFIED)
+        data class Source(val name: String, val uri: Uri, val modified: Long?)
+        val documents = mutableListOf<Source>()
         val cursor = resolver.query(children, columns, null, null, null)
             ?: throw LogError("无法列出目录内容，请重新选择日志目录")
         cursor.use {
             val idColumn = it.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
             val nameColumn = it.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
             val typeColumn = it.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
+            val modifiedColumn = it.getColumnIndex(Document.COLUMN_LAST_MODIFIED)
             while (it.moveToNext()) {
                 val name = it.getString(nameColumn) ?: continue
                 if (!name.startsWith(PREFIX) || it.getString(typeColumn) == Document.MIME_TYPE_DIR) continue
                 val uri = DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(idColumn))
-                documents += name to uri
+                val modified = if (modifiedColumn >= 0 && !it.isNull(modifiedColumn)) it.getLong(modifiedColumn) else null
+                documents += Source(name, uri, modified)
             }
             if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || it.extras.containsKey(DocumentsContract.EXTRA_ERROR)) {
                 throw LogError("目录内容未完整加载，请稍后刷新")
@@ -114,12 +117,12 @@ class LogRepository(context: Context, private val settingsStore: SettingsStore) 
         if (documents.isEmpty()) throw LogError("此目录中没有 ${PREFIX} 开头的日志，请选择日志所在文件夹")
 
         var remaining = MAX_CHARS
-        val logs = documents.sortedBy { it.first }.map { (name, uri) ->
+        val logs = documents.sortedBy { it.name }.map { (name, uri, modified) ->
             currentCoroutineContext().ensureActive()
             val stream = resolver.openInputStream(uri) ?: throw LogError("无法打开日志：$name")
             val text = readText(stream, remaining)
             remaining -= text.length
-            LogFile(name, text.removePrefix("\uFEFF"))
+            LogFile(name, text.removePrefix("\uFEFF"), modified)
         }
         return analyze(logs)
     }
@@ -141,7 +144,10 @@ class LogRepository(context: Context, private val settingsStore: SettingsStore) 
     private suspend fun analyze(logs: List<LogFile>): LoadedLogs {
         currentCoroutineContext().ensureActive()
         val data = BatteryAnalyzer.analyze(logs)
-        if (data.summary.fgRows == 0) throw LogError("没有可解析的电池采样，请检查 Flyme 日志内容")
+        if (data.summary.fgRows == 0) {
+            val hint = if (data.summary.firstTs.isBlank()) "" else "参考范围：${data.summary.timeRange}"
+            throw LogError("没有可解析的电池采样，请检查 Flyme 日志内容。$hint")
+        }
         val files = logs.map { file ->
             LogFileInfo(name = file.name, lines = file.content.lineSequence().count { it.isNotBlank() }, isLog = true)
         }

@@ -216,7 +216,6 @@ fun BatteryScoutApp(viewModel: BatteryViewModel) {
                                 when {
                                     key == "overview" -> OverviewScreen(
                                         data = currentData,
-                                        logDir = state.logDir,
                                         designCapacity = state.designCapacity,
                                         onRefresh = { viewModel.refresh() },
                                         refreshing = state.loading,

@@ -77,7 +77,7 @@ fun SessionDetailScreen(
     val scrollState = rememberScrollState()
 
     val range = if (session.end != null) {
-        "${session.start} → ${session.end.drop(6)}"
+        Format.sessionRange(session.start, session.end)
     } else {
         "${session.start} → 日志结束"
     }

@@ -3,6 +3,7 @@ package com.batteryscout.app
 import com.batteryscout.app.data.BatteryAnalyzer
 import com.batteryscout.app.data.TrendSeedReader
 import com.batteryscout.app.data.model.BatteryData
+import com.batteryscout.app.data.model.DaySummary
 import com.batteryscout.app.data.model.LogFile
 import com.batteryscout.app.data.model.TrendDay
 import org.junit.Assert.assertEquals
@@ -62,9 +63,9 @@ class BatteryAnalyzerTest {
         assertEquals(4431, s.fgRows)
         assertEquals(970, s.usbRows)
         assertEquals(43, s.chargerRows)
-        assertEquals("2026-12-21 00:10:24", s.firstTs)
-        assertEquals("2026-12-24 02:12:25", s.lastTs)
-        assertEquals(74, s.spanHours)
+        assertEquals("2026-12-21 08:10:24", s.firstTs)
+        assertEquals("2026-12-24 10:12:25", s.lastTs)
+        assertEquals(266521L, s.spanSeconds)
 
         // 容量 / 循环
         assertEquals(2900, s.fcc)
@@ -118,7 +119,7 @@ class BatteryAnalyzerTest {
     @Test
     fun latestSnapshotMatchesPrototypeData() {
         val latest = loadSampleData().summary.latest
-        assertEquals("2026-12-24 02:12:25", latest.ts)
+        assertEquals("2026-12-24 10:12:25", latest.ts)
         assertEquals(26, latest.soc)
         assertEquals("Charging", latest.status)
         assertEquals(2.35, latest.i, 0.001)
@@ -147,43 +148,24 @@ class BatteryAnalyzerTest {
         assertEquals(listOf(false, true, false), events.map { it.capacityAnomaly })
         assertEquals(listOf(1, 6, 14), events.map { it.minSoc })
         assertEquals(listOf(105, 1, 35), events.map { it.durMin })
-        assertEquals(listOf("12-22 02:15", "12-22 02:56", "12-23 13:06"), events.map { it.start })
-        assertEquals("12-22 04:00", events.first().end)
+        assertEquals(listOf("12-22 10:15", "12-22 10:56", "12-23 21:06"), events.map { it.start })
+        assertEquals(listOf("12-22 12:00", "12-22 10:56", "12-23 21:41"), events.map { it.end })
     }
 
     @Test
-    fun daysMatchPrototypeData() {
-        val days = loadSampleData().days
-        assertEquals(4, days.size)
-        assertEquals(listOf("2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"), days.map { it.day })
-
-        val d21 = days[0]
-        assertEquals(115, d21.chargeMin)
-        assertEquals(884, d21.disMin)
-        assertEquals(6, d21.fullMin)
-        assertEquals(8, d21.charges)
-        assertEquals(33, d21.socMin)
-        assertEquals(90, d21.socMax)
-        assertEquals(17, d21.tbatMin)
-        assertEquals(38, d21.tbatMax)
-        assertEquals(28.8, d21.tbatAvg, 0.05)
-        assertEquals(listOf(1309, 1311), d21.cycles)
-        assertEquals(1246, d21.samples)
-
-        val d22 = days[1]
-        assertEquals(7, d22.charges)
-        assertEquals(1, d22.socMin)
-        assertEquals(100, d22.socMax)
-        assertEquals(59, d22.fullMin)
-        assertEquals(1458, d22.samples)
-
-        val d23 = days[2]
-        assertEquals(5, d23.charges)
-        assertEquals(1543, d23.samples)
-
-        val d24 = days[3]
-        assertEquals(2, d24.charges)
-        assertEquals(184, d24.samples)
+    fun daysMatchUtcPlusEightSampleWindows() {
+        // 本地首末燃料样本：按 UTC+8 午夜拆分不超过 300 秒的相邻采样区间。
+        val expected = listOf(
+            // 08:10:24 → 23:59:24
+            DaySummary("2026-12-21", 115, 684, 6, 8, 49, 90, 23, 38, 30.2, listOf(1309, 1311), 949, 805),
+            // 00:00:05 → 23:59:21
+            DaySummary("2026-12-22", 135, 852, 59, 7, 1, 100, 17, 38, 29.2, listOf(1311, 1312), 1311, 1046),
+            // 00:00:02 → 23:59:22
+            DaySummary("2026-12-23", 163, 1087, 0, 5, 14, 89, 20, 38, 30.9, listOf(1312, 1313), 1557, 1250),
+            // 00:00:03 → 10:12:25
+            DaySummary("2026-12-24", 5, 421, 0, 2, 26, 84, 22, 36, 29.1, listOf(1313, 1314), 614, 427),
+        )
+        assertEquals(expected, loadSampleData().days)
     }
 
     @Test
@@ -194,8 +176,8 @@ class BatteryAnalyzerTest {
 
         val first = sessions.first()
         assertEquals(1, first.id)
-        assertEquals("12-21 01:57", first.start)
-        assertEquals("12-21 02:08", first.end)
+        assertEquals("12-21 09:57", first.start)
+        assertEquals("12-21 10:08", first.end)
         assertEquals(11, first.durMin)
         assertEquals(49, first.startSoc)
         assertEquals(64, first.endSoc)
@@ -213,16 +195,16 @@ class BatteryAnalyzerTest {
 
         val last = sessions.last()
         assertEquals(22, last.id)
-        assertEquals("12-24 02:11", last.start)
+        assertEquals("12-24 10:11", last.start)
         assertEquals(null, last.end)
         assertFalse(last.closed)
         assertEquals("PD", last.type)
         assertEquals(1314, last.cycle)
         assertNotNull(last.pts)
 
-        // 12-23 15:07 典型会话（详情页 03-session.png）
-        val demo = sessions.first { it.start == "12-23 15:07" }
-        assertEquals("12-23 15:44", demo.end)
+        // 12-23 23:07 典型会话（详情页 03-session.png）
+        val demo = sessions.first { it.start == "12-23 23:07" }
+        assertEquals("12-23 23:44", demo.end)
         assertEquals(37, demo.durMin)
         assertEquals(52, demo.startSoc)
         assertEquals(88, demo.endSoc)
@@ -239,8 +221,8 @@ class BatteryAnalyzerTest {
     @Test
     fun dischargeCurveMatchesPrototypeData() {
         val data = loadSampleData()
-        assertEquals("12-23 15:44", data.dischargeStart)
-        assertEquals("12-24 00:56", data.dischargeEnd)
+        assertEquals("12-23 23:44", data.dischargeStart)
+        assertEquals("12-24 08:56", data.dischargeEnd)
         assertEquals(49, data.dischargePts.size)
 
         val first = data.dischargePts.first()
@@ -268,42 +250,16 @@ class BatteryAnalyzerTest {
         assertEquals("2025-12-25", first.d)
         assertEquals(3073, first.fcc)
         assertEquals(-1, first.coverageMinutes)
-        assertEquals(listOf(1005, 1171, 1218, 132), trend.takeLast(4).map { it.coverageMinutes })
-        assertTrue(trend.takeLast(4).all { it.resistance == null })
         assertEquals(952, first.cycle)
 
-        // 最后 4 天按日志独立计算，不复用全局汇总或种子值。
-        val d21 = trend.first { it.d == "2026-12-21" }
-        assertEquals(0, d21.fcc)
-        assertEquals(1311, d21.cycle)
-        assertEquals(28.8, d21.tAvg, 0.05)
-        assertEquals(8, d21.charges)
-        assertEquals(1.45, d21.avgW, 0.001)
-        assertEquals(87, d21.eff)
-
-        val d22 = trend.first { it.d == "2026-12-22" }
-        assertEquals(2900, d22.fcc)
-        assertEquals(1312, d22.cycle)
-        assertEquals(29.1, d22.tAvg, 0.05)
-        assertEquals(7, d22.charges)
-        assertEquals(1.40, d22.avgW, 0.001)
-        assertEquals(91, d22.eff)
-
-        val d23 = trend.first { it.d == "2026-12-23" }
-        assertEquals(0, d23.fcc)
-        assertEquals(1.46, d23.avgW, 0.001)
-        assertEquals(91, d23.eff)
-        assertEquals(1314, d23.cycle)
-        assertEquals(5, d23.charges)
-
-        val last = trend.last()
-        assertEquals("2026-12-24", last.d)
-        assertEquals(0, last.fcc)
-        assertEquals(1314, last.cycle)
-        assertEquals(32.9, last.tAvg, 0.05)
-        assertEquals(2, last.charges)
-        assertEquals(2.34, last.avgW, 0.001)
-        assertEquals(93, last.eff)
+        // 最后 4 天按日志独立计算，不复用全局汇总或种子值；均无可靠内阻。
+        val expected = listOf(
+            TrendDay("2026-12-21", 0, 1311, 30.2, 8, 1.64, 87, 805),
+            TrendDay("2026-12-22", 2900, 1312, 29.2, 7, 1.46, 91, 1046),
+            TrendDay("2026-12-23", 0, 1313, 30.9, 5, 1.47, 91, 1250),
+            TrendDay("2026-12-24", 0, 1314, 29.1, 2, 1.26, 93, 427),
+        )
+        assertEquals(expected, trend.takeLast(4))
     }
 
     @Test
@@ -332,13 +288,13 @@ class BatteryAnalyzerTest {
         val d21 = trend.first { it.d == "2026-12-21" }
         assertEquals(0, d21.fcc)
         assertEquals(1311, d21.cycle)
-        assertEquals(28.8, d21.tAvg, 0.05)
+        assertEquals(30.2, d21.tAvg, 0.05)
         assertEquals(8, d21.charges)
-        assertEquals(1.45, d21.avgW, 0.001)
+        assertEquals(1.64, d21.avgW, 0.001)
         assertEquals(87, d21.eff)
 
-        // 12-23 / 12-24 无 Full 样本，回退到当日最后一个样本的 cycle（1314）
-        assertEquals(1314, trend.first { it.d == "2026-12-23" }.cycle)
+        // 12-23 / 12-24 无 Full 样本，回退到当日最后一个样本的 cycle
+        assertEquals(1313, trend.first { it.d == "2026-12-23" }.cycle)
         assertEquals(1314, trend.first { it.d == "2026-12-24" }.cycle)
     }
 
@@ -366,17 +322,18 @@ class BatteryAnalyzerTest {
         fun usb(ts: String) = "[$ts][1][mpower][chg_usb] <usb_online=1><real_type=PD>" +
             "<ibus=1000000><vbus=5000000><usb_temp=25><usb_icl=1000000><wired_level=1><thermal_fcc=0>"
 
+        // 原始时间为 UTC，16:00:00 是 UTC+8 的次日零点。
         val lines = listOf(
-            fg("2026-01-01 23:40:00", "Charging", 1000000, 2400, 7),
-            usb("2026-01-01 23:40:00"),
-            fg("2026-01-01 23:41:00", "Full", 0, 3000, 7, soc = 100),
-            fg("2026-01-01 23:42:00", "Full", 0, 2990, 8, soc = 100),
-            fg("2026-01-01 23:43:00", "Discharging", -500000, 2950, 9),
-            fg("2026-01-01 23:44:00", "Discharging", -1000000, 2900, 9),
-            fg("2026-01-01 23:47:00", "Discharging", -2000000, 2700, 9),
-            fg("2026-01-01 23:59:59", "Discharging", -3000000, 2500, 9),
-            fg("2026-01-02 00:00:01", "Charging", 1000000, 2400, 10),
-            usb("2026-01-02 00:00:02"),
+            fg("2026-01-01 15:40:00", "Charging", 1000000, 2400, 7),
+            usb("2026-01-01 15:40:00"),
+            fg("2026-01-01 15:41:00", "Full", 0, 3000, 7, soc = 100),
+            fg("2026-01-01 15:42:00", "Full", 0, 2990, 8, soc = 100),
+            fg("2026-01-01 15:43:00", "Discharging", -500000, 2950, 9),
+            fg("2026-01-01 15:44:00", "Discharging", -1000000, 2900, 9),
+            fg("2026-01-01 15:47:00", "Discharging", -2000000, 2700, 9),
+            fg("2026-01-01 15:59:59", "Discharging", -3000000, 2500, 9, temp = 50),
+            fg("2026-01-01 16:00:01", "Charging", 1000000, 2400, 10),
+            usb("2026-01-01 16:00:02"),
         )
         val seed = TrendDay("2026-01-02", 3100, 99, 40.0, 2, 1.5, 95)
         val data = BatteryAnalyzer.analyze(listOf(LogFile("log", lines.joinToString("\n"))), listOf(seed))
@@ -384,9 +341,9 @@ class BatteryAnalyzerTest {
         assertEquals(4, data.days.first().disMin)
         assertEquals(data.summary.statusDur.discharging, data.days.sumOf { it.disMin })
 
-        // 2 W × 60 秒 + 4 W × 180 秒；断档和跨午夜区间均不计入。
-        assertEquals(TrendDay("2026-01-01", 3000, 9, 25.0, 0, 3.5, 80, 7), trend.first())
-        assertEquals(TrendDay("2026-01-02", 0, 10, 0.0, 0, 0.0, 0, 0), trend.last())
+        // 2 W × 60 秒 + 4 W × 180 秒 + 12 W × 1 秒；断档不计入，跨午夜区间两天各占 1 秒。
+        assertEquals(TrendDay("2026-01-01", 3000, 9, 25.1, 0, 3.54, 80, 7), trend.first())
+        assertEquals(TrendDay("2026-01-02", 0, 10, 50.0, 0, 12.0, 0, 1), trend.last())
     }
 
     private fun analyze(lines: List<String>) = BatteryAnalyzer.analyze(listOf(LogFile("test", lines.joinToString("\n"))))

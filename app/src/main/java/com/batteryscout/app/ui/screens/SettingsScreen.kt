@@ -316,11 +316,9 @@ fun SettingsScreen(
             if (needsDirectory) KvRow("日志目录", "未选择目录") else LogDirRow(logDir = logDir)
             if (summary != null) {
                 KvRow("文件", "${summary.files} 个 · ${Format.thousand(summary.totalRows)} 行")
-                KvRow(
-                    label = "时间范围",
-                    value = "${Format.sliceTs(summary.firstTs, 5, 16)} → ${Format.sliceTs(summary.lastTs, 5, 16)}",
-                )
-                KvRow("时长", "${summary.spanHours} 小时", showDivider = false)
+                BsText("时间范围 · UTC+8", Modifier.padding(top = 9.dp), color = BatteryScoutColors.Muted, fontSize = 12.sp)
+                BsText(summary.timeRange, Modifier.padding(vertical = 5.dp), fontSize = 12.sp)
+                KvRow("日志跨度", Format.duration(summary.spanSeconds), showDivider = false)
             }
             BsText(
                 text = if (needsDirectory) "选择并授权日志目录后，可同步本机日志。" else "如目录移动或授权失效，请重新选择日志目录。",

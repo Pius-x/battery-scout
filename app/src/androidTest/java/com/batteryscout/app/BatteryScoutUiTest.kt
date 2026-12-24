@@ -160,6 +160,12 @@ class BatteryScoutUiTest {
     }
 
     @Test
+    fun overviewShowsUtcPlusEightLogTimeRange() {
+        composeRule.onNodeWithTag("log_time_range").assertIsDisplayed()
+            .assertTextEquals("12-21 08:10:24 → 12-24 10:12:25")
+    }
+
+    @Test
     fun overviewShowsHealthFccDesignCapacityAndRefreshButton() {
         // 健康度 90.6%（圆环与设置页保留相同精度）
         composeRule.onNodeWithTag("health_pct").assertIsDisplayed().assertTextEquals("90.6")
@@ -184,7 +190,7 @@ class BatteryScoutUiTest {
         composeRule.onNodeWithText("22 次充电会话 · 21 次完整").assertIsDisplayed()
         composeRule.onNodeWithText("充电会话").assertExists()
 
-        // 点击 12-24 00:56 那次会话（id=21，列表按时间倒序靠前）
+        // 点击 12-24 08:56 那次会话（id=21，列表按时间倒序靠前）
         composeRule.onNodeWithTag("session_row_21").performScrollTo().performClick()
         waitForTag("session_detail_title")
 
@@ -202,7 +208,7 @@ class BatteryScoutUiTest {
             )
         }
         // 会话数据卡
-        composeRule.onNodeWithText("12-24 00:56 → 01:01 · PPS").assertExists()
+        composeRule.onNodeWithText("12-24 08:56 → 09:01 · PPS").assertExists()
         composeRule.onNodeWithText("43% → 53%").assertExists()
 
         // 返回充电列表

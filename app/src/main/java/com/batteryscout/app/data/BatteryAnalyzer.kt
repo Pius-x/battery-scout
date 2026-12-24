@@ -1,5 +1,8 @@
 package com.batteryscout.app.data
 
+import com.batteryscout.app.data.LogTime.formatFull
+import com.batteryscout.app.data.LogTime.formatShort
+import com.batteryscout.app.data.LogTime.formatDay
 import com.batteryscout.app.data.model.BatteryData
 import com.batteryscout.app.data.model.BatterySummary
 import com.batteryscout.app.data.model.ChargeSession
@@ -16,9 +19,6 @@ import com.batteryscout.app.data.model.StatusDuration
 import com.batteryscout.app.data.model.TrendDay
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.time.LocalDateTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 /**
@@ -43,18 +43,13 @@ object BatteryAnalyzer {
     private const val STATUS_FULL = "Full"
     private const val TYPE_NONE = "NONE"
 
-    private val FULL_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-    private val SHORT_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
-    private val DAY_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-
     /**
      * 分析日志文件并按需合并趋势种子。
      *
-     * @param files 日志文件（按文件名排序后解析，保持文件内行序）。
+     * @param files 日志文件（按事件时间排序，同秒保持输入顺序）。
      * @param trendSeed 长期趋势种子（365 天）；为空时趋势仅包含真实日志覆盖的日期。
      */
     fun analyze(files: List<LogFile>, trendSeed: List<TrendDay> = emptyList()): BatteryData {
-        val sortedFiles = files.sortedBy { it.name }
         val fgSamples = ArrayList<FuelGaugeSample>()
         val usbSamples = ArrayList<ChgUsbSample>()
         val chargerEvents = ArrayList<ChargerEvent>()
@@ -62,14 +57,16 @@ object BatteryAnalyzer {
         var firstEpoch: Long? = null
         var lastEpoch: Long? = null
 
-        for (file in sortedFiles) {
+        for (file in files) {
             for (rawLine in file.content.lineSequence()) {
                 val line = rawLine.trimEnd('\r')
                 if (line.isEmpty()) continue
-                val entry = LogParser.parseLine(line) ?: continue
+                val entry = LogParser.parseLine(line)
+                val time = entry?.epochSec ?: LogParser.eventTime(line) ?: continue
+                if (firstEpoch == null || time < firstEpoch) firstEpoch = time
+                if (lastEpoch == null || time > lastEpoch) lastEpoch = time
+                if (entry == null) continue
                 totalRows++
-                if (firstEpoch == null || entry.epochSec < firstEpoch) firstEpoch = entry.epochSec
-                if (lastEpoch == null || entry.epochSec > lastEpoch) lastEpoch = entry.epochSec
                 when (entry) {
                     is FuelGaugeSample -> fgSamples += entry
                     is ChgUsbSample -> usbSamples += entry
@@ -78,6 +75,11 @@ object BatteryAnalyzer {
             }
         }
 
+        fgSamples.sortBy { it.epochSec }
+        usbSamples.sortBy { it.epochSec }
+        chargerEvents.sortBy { it.epochSec }
+        val events = if (firstEpoch != null && lastEpoch != null) firstEpoch..lastEpoch else null
+        val range = LogTime.range(events, files)
         val lastEpochSec = lastEpoch ?: 0L
         val usbByEpoch = HashMap<Long, ChgUsbSample>()
         for (u in usbSamples) {
@@ -88,7 +90,8 @@ object BatteryAnalyzer {
         val sessions = buildSessions(sessionPairs, fgSamples, usbSamples, usbByEpoch, lastEpochSec)
         val samplesByDay = fgSamples.groupBy { formatDay(it.epochSec) }
         val sessionCounts = sessionPairs.groupingBy { formatDay(it.first.epochSec) }.eachCount()
-        val statsByDay = samplesByDay.mapValues { collectStatusStats(it.value) }
+        val statsByDay = mutableMapOf<String, StatusStats>()
+        val statusStats = collectStatusStats(fgSamples, statsByDay)
         val days = buildDays(samplesByDay, sessionCounts, statsByDay)
         val discharge = buildDischargeSeries(fgSamples, chargerEvents)
         val tempHist = fgSamples.groupingBy { it.tbat }.eachCount().toSortedMap()
@@ -96,15 +99,13 @@ object BatteryAnalyzer {
 
         val resistValues = collectResistValues(fgSamples)
         val effValues = collectEfficiencyValues(fgSamples, usbByEpoch)
-        val statusStats = collectStatusStats(fgSamples)
         val summary = buildSummary(
-            files = sortedFiles.size,
+            files = files.size,
             totalRows = totalRows,
             fgSamples = fgSamples,
             usbSamples = usbSamples,
             chargerEvents = chargerEvents,
-            firstEpochSec = firstEpoch,
-            lastEpochSec = lastEpoch,
+            range = range,
             usbByEpoch = usbByEpoch,
             resistValues = resistValues,
             effValues = effValues,
@@ -428,14 +429,8 @@ object BatteryAnalyzer {
             get() = if (coverageSec > 0) roundHalfUp(tempSum / coverageSec, 1) else 0.0
         val avgDischargeW: Double
             get() = if (dischargeSec > 0) roundHalfUp(dischargeWSum / dischargeSec, 2) else 0.0
-    }
 
-    /** 采样值持有到下一条；断档和末点仅贡献峰值。 */
-    private fun collectStatusStats(samples: List<FuelGaugeSample>): StatusStats = StatusStats().apply {
-        for ((index, sample) in samples.withIndex()) {
-            val next = samples.getOrNull(index + 1)
-            val gap = (next?.epochSec ?: sample.epochSec) - sample.epochSec
-            val dt = if (gap in 1L..MAX_SAMPLE_GAP_SEC) gap else 0L
+        fun add(sample: FuelGaugeSample, dt: Long) {
             statusSecs[sample.status] = (statusSecs[sample.status] ?: 0L) + dt
             tempSum += sample.tbat * dt
             when (sample.status) {
@@ -453,14 +448,33 @@ object BatteryAnalyzer {
         }
     }
 
+    /** 全局与每日共用同一采样间隔。有效间隔最多五分钟，至多跨一次当地午夜。 */
+    private fun collectStatusStats(
+        samples: List<FuelGaugeSample>,
+        daily: MutableMap<String, StatusStats>? = null,
+    ): StatusStats = StatusStats().apply {
+        for ((index, sample) in samples.withIndex()) {
+            val start = sample.epochSec
+            val end = samples.getOrNull(index + 1)?.epochSec ?: start
+            val dt = (end - start).takeIf { it in 1L..MAX_SAMPLE_GAP_SEC } ?: 0L
+            add(sample, dt)
+            if (daily == null) continue
+            val today = daily.getOrPut(formatDay(start)) { StatusStats() }
+            val beforeMidnight = minOf(dt, LogTime.secondsToMidnight(start))
+            today.add(sample, beforeMidnight)
+            if (beforeMidnight < dt) {
+                daily.getOrPut(formatDay(end)) { StatusStats() }.add(sample, dt - beforeMidnight)
+            }
+        }
+    }
+
     private fun buildSummary(
         files: Int,
         totalRows: Int,
         fgSamples: List<FuelGaugeSample>,
         usbSamples: List<ChgUsbSample>,
         chargerEvents: List<ChargerEvent>,
-        firstEpochSec: Long?,
-        lastEpochSec: Long?,
+        range: LongRange?,
         usbByEpoch: Map<Long, ChgUsbSample>,
         resistValues: Resistance,
         effValues: Efficiency,
@@ -472,7 +486,7 @@ object BatteryAnalyzer {
         val lastFg = fgSamples.lastOrNull()
         val lastUsbType = lastFg?.let { usbByEpoch[it.epochSec] }?.realType ?: TYPE_NONE
         val latest = LatestSnapshot(
-            ts = lastFg?.ts ?: "",
+            ts = lastFg?.epochSec?.let(::formatFull).orEmpty(),
             soc = lastFg?.uiSoc ?: 0,
             status = lastFg?.status ?: "",
             i = lastFg?.let { roundHalfUp(it.i, 2) } ?: 0.0,
@@ -494,13 +508,9 @@ object BatteryAnalyzer {
             fgRows = fgSamples.size,
             usbRows = usbSamples.size,
             chargerRows = chargerEvents.size,
-            firstTs = firstEpochSec?.let { formatFull(it) } ?: "",
-            lastTs = lastEpochSec?.let { formatFull(it) } ?: "",
-            spanHours = if (firstEpochSec != null && lastEpochSec != null) {
-                Math.round((lastEpochSec - firstEpochSec) / 3600.0).toInt()
-            } else {
-                0
-            },
+            firstTs = range?.first?.let(::formatFull).orEmpty(),
+            lastTs = range?.last?.let(::formatFull).orEmpty(),
+            spanSeconds = range?.let { it.last - it.first } ?: 0L,
             fcc = peaks.roundedMedian() ?: 0,
             fullEvents = peaks.size,
             cycleStart = fgSamples.firstOrNull()?.cycle ?: 0,
@@ -606,13 +616,4 @@ object BatteryAnalyzer {
         val n = sorted.size
         return if (n % 2 == 1) sorted[n / 2] else (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
     }
-
-    private fun formatFull(epochSec: Long): String =
-        LocalDateTime.ofEpochSecond(epochSec, 0, ZoneOffset.UTC).format(FULL_FORMATTER)
-
-    private fun formatShort(epochSec: Long): String =
-        LocalDateTime.ofEpochSecond(epochSec, 0, ZoneOffset.UTC).format(SHORT_FORMATTER)
-
-    private fun formatDay(epochSec: Long): String =
-        LocalDateTime.ofEpochSecond(epochSec, 0, ZoneOffset.UTC).format(DAY_FORMATTER)
 }
