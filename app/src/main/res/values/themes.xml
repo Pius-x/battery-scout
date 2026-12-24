@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色无 ActionBar 启动主题；界面配色由 Compose Material3 darkColorScheme 提供 -->
+    <style name="Theme.BatteryScout" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bs_bg</item>
+        <item name="android:colorBackground">@color/bs_bg</item>
+        <item name="android:statusBarColor">@color/bs_bg</item>
+        <item name="android:navigationBarColor">@color/bs_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

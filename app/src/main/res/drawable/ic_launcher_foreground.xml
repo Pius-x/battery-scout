@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标前景：照抄 icon-pulse.svg 的电池轮廓 + 正极帽 + 脉搏线（512 viewport） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <!-- 电池轮廓：x=99 y=176 w=286 h=160 rx=42 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M141,176 H343 A42,42 0 0 1 385,218 V294 A42,42 0 0 1 343,336 H141 A42,42 0 0 1 99,294 V218 A42,42 0 0 1 141,176 Z"
+        android:strokeColor="#E9EFF7"
+        android:strokeWidth="20"
+        android:strokeLineJoin="round" />
+
+    <!-- 正极帽：x=387 y=218 w=36 h=76 rx=14 -->
+    <path
+        android:fillColor="#E9EFF7"
+        android:pathData="M401,218 H409 A14,14 0 0 1 423,232 V280 A14,14 0 0 1 409,294 H401 A14,14 0 0 1 387,280 V232 A14,14 0 0 1 401,218 Z" />
+
+    <!-- 脉搏线 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M130,256 H192 L214,256 L234,202 L262,310 L286,226 L302,256 H346"
+        android:strokeColor="#4ADE80"
+        android:strokeWidth="22"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

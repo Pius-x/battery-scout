@@ -27,3 +27,8 @@ output-metadata.json
 keystore.properties
 .env
 *.properties.local
+*.p12
+
+# Local Flyme logs
+/test-log/
+/app/src/androidTest/assets/sample_logs/
