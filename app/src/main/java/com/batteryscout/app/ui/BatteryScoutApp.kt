@@ -225,7 +225,7 @@ fun BatteryScoutApp(viewModel: BatteryViewModel) {
                         }
                     }
                     currentTab == MainTab.CHARGE && data.timeline!=null -> pages.SaveableStateProvider("flow:${state.logDir}:$generation") {
-                        Unified(data.timeline, if(tabName=="DISCHARGE") 2 else 0,pane,sessionId,jump) {
+                        Unified(data.timeline,state.designCapacity,data.summary.fcc, if(tabName=="DISCHARGE") 2 else 0,pane,sessionId,jump) {
                             sessionId=null;tabName=MainTab.OVERVIEW.name;generation++;pane=0
                         }
                     }
@@ -325,7 +325,7 @@ private fun BottomTabBar(
             MainTab.entries.forEach { tab ->
                 val active = tab == selected
                 val tint by animateColorAsState(
-                    targetValue = if (active) BatteryScoutColors.Green else BatteryScoutColors.Muted2,
+                    targetValue = if (active) BatteryScoutColors.Blue else BatteryScoutColors.Muted2,
                     animationSpec = tween(durationMillis = 90),
                     label = "tabTint",
                 )
@@ -342,14 +342,14 @@ private fun BottomTabBar(
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
-                            tint = if (active) BatteryScoutColors.Green else tint,
+                            tint = if (active) BatteryScoutColors.Blue else tint,
                             modifier = Modifier.size(21.dp),
                         )
                         Spacer(Modifier.height(3.dp))
                         BsText(
                             text = tab.label,
                             fontSize = 10.5.sp,
-                            color = if (active) BatteryScoutColors.Green else tint,
+                            color = if (active) BatteryScoutColors.Blue else tint,
                             lineHeight = 13.sp,
                             maxLines = 1,
                             softWrap = false,

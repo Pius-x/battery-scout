@@ -18,6 +18,7 @@ import com.batteryscout.app.data.model.*
 import com.batteryscout.app.ui.theme.BatteryScoutColors as Ink
 import java.time.LocalDate
 import kotlin.math.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.testTag
 
 private val categories = listOf("健康","续航","充电","温度")
@@ -71,8 +72,12 @@ internal fun DailyScreen(days: List<TrendDay>, capacity: Int, from: LocalDate, t
             Dot(LocalDate.parse(row.d).seconds(),value,Mode.ALL,row.coverageMinutes<1368)
         } }
     }
+    var focus by rememberSaveable(title,from,to) { mutableStateOf<Long?>(null) }
+    var details by rememberSaveable { mutableStateOf(false) }
+    val list=rememberLazyListState()
+    val scope=rememberCoroutineScope()
     val count = to.toEpochDay()-from.toEpochDay()+1
-    LazyColumn(contentPadding = padding, verticalArrangement = spacing) {
+    LazyColumn(state=list,contentPadding = padding, verticalArrangement = spacing) {
         item {
             Title("趋势")
             Hint("已记录 ${days.size} 天 · 按 UTC+8 自然日")
@@ -81,7 +86,7 @@ internal fun DailyScreen(days: List<TrendDay>, capacity: Int, from: LocalDate, t
         }
         item {
             Hint("有效 ${dots.size} / $count 天 · 部分覆盖 ${rows.count { it.coverageMinutes in 0..1367 }} 天 · 未知 ${rows.count { it.coverageMinutes<0 }} 天")
-            ScoutChart(dots,from.seconds(),to.seconds(),metrics[category],index,unit,{ index=it },daily=true) { time ->
+            ScoutChart(dots,from.seconds(),to.seconds(),metrics[category],index,unit,{ index=it },daily=true,initial=focus) { time ->
                 rows.find { it.d==LogTime.formatDay(time) }?.let {
                     Hint(if (it.legacyUtc) "旧 UTC 摘要" else if (it.coverageMinutes<0) "覆盖未知" else "覆盖 "+(it.coverageMinutes/14.4).show("%",1))
                 }
@@ -124,7 +129,20 @@ internal fun DailyScreen(days: List<TrendDay>, capacity: Int, from: LocalDate, t
                     }
                     Hint("部分覆盖日仅统计实际采样，累计量偏低可能源于缺测。")
                 }
+                TextButton({details=!details}) { Text(if(details) "收起明细" else "逐日明细 ›") }
                 TextButton(ai) { Text("✦ AI 趋势分析") }
+            }
+        }
+        if(details) items(rows.asReversed()) { day ->
+            Row(Modifier.fillMaxWidth().clickable {
+                focus=LocalDate.parse(day.d).seconds()
+                scope.launch { list.scrollToItem(1) }
+            }.padding(12.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+                Column {
+                    Title(day.d,14)
+                    Hint(if(day.legacyUtc) "旧 UTC 摘要" else if(day.coverageMinutes<0) "覆盖未知" else "覆盖 "+(day.coverageMinutes/14.4).show("%",1))
+                }
+                Text(day.measure(title,capacity).show(unit)+"  ›",color=Ink.Blue)
             }
         }
     }

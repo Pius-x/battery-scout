@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -133,7 +134,7 @@ class BatteryScoutUiTest {
         waitForText("电池概览")
 
         clickTab("tab_CHARGE")
-        waitForText("统计分析")
+        waitForText("值得关注 · 4 类")
         composeRule.onNodeWithTag("tab_DISCHARGE").assertDoesNotExist()
 
         // 趋势
@@ -143,8 +144,8 @@ class BatteryScoutUiTest {
 
         // 设置
         clickTab("tab_SETTINGS")
-        waitForText("电池参数与日志数据")
-        composeRule.onNodeWithText("电池参数与日志数据").assertIsDisplayed()
+        waitForText("数据来源")
+        composeRule.onNodeWithText("数据来源").assertIsDisplayed()
 
         // 切回概览
         clickTab("tab_OVERVIEW")
@@ -176,14 +177,26 @@ class BatteryScoutUiTest {
     @Test
     fun unifiedSessionsAndChart() {
         clickTab("tab_CHARGE")
-        waitForText("71.48 Wh / 75.10 Wh")
+        waitForText("值得关注 · 4 类")
+        composeRule.onNodeWithText("极高负载").performClick()
+        composeRule.onNodeWithText("定位到对应曲线").performClick()
+        waitForText("功率 · W")
+        composeRule.onNodeWithText("复位").performClick()
+        composeRule.onNodeWithTag("unified_list").performScrollToIndex(2)
+        waitForText("71.48",true)
+        waitForText("75.10",true)
         composeRule.onNodeWithText("全屏").performClick()
         composeRule.onNodeWithText("退出").performClick()
+        composeRule.onNodeWithTag("unified_list").performScrollToIndex(4)
         composeRule.onNodeWithText("会话记录").performClick()
+        composeRule.onNodeWithText("仅看关注",substring=true).assertExists()
+        composeRule.onNodeWithText("▸ 2026-12-24",substring=true).performClick()
         composeRule.onNodeWithText("插电  26% → 26%").performScrollTo().performClick()
         waitForText("插电会话")
         composeRule.onNodeWithText("‹ 返回").performClick()
-        waitForText("会话记录")
+        composeRule.onNodeWithTag("unified_list").performScrollToIndex(4)
+        composeRule.onNodeWithText("▾ 2026-12-24",substring=true).assertExists()
+        composeRule.onNodeWithText("插电  26% → 26%").assertExists()
     }
 
     @Test
@@ -191,6 +204,8 @@ class BatteryScoutUiTest {
         composeRule.onNodeWithText("AI 电池分析", substring=true).performClick()
         composeRule.onNodeWithText("离线预览报告").performClick()
         waitForText("未调用 AI",true)
+        composeRule.onNodeWithText("‹ 返回").performClick()
+        composeRule.onNodeWithText("AI 电池分析",substring=true).performClick()
         composeRule.onNodeWithText("趋势分析").performClick()
         waitForText("对比期",true)
     }
@@ -264,34 +279,35 @@ class BatteryScoutUiTest {
     @Test
     fun invalidCapacityKeepsFocusAndDoneClosesKeyboardForValidValue() {
         clickTab("tab_SETTINGS")
-        val field = composeRule.onNodeWithTag("design_capacity_input").performScrollTo().performClick()
+        composeRule.onNodeWithTag("edit_design").performScrollTo().performClick()
+        val field = composeRule.onNodeWithTag("design_capacity_input").performClick()
         field.performTextReplacement("42")
         composeRule.onNodeWithTag("save_design").performClick()
         field.assertIsFocused()
         field.performTextReplacement("3200")
         field.performImeAction()
         waitForText("设计容量已更新为 3200 mAh")
-        field.assertIsNotFocused()
+        field.assertDoesNotExist()
     }
 
     @Test
     fun settingDesignCapacityTo3600UpdatesOverviewHealthTo806() {
         try {
             clickTab("tab_SETTINGS")
-            waitForText("电池参数与日志数据")
+            waitForText("数据来源")
 
             // 初始预览 90.6%（健康）
             composeRule.onNodeWithTag("settings_health_preview").assertTextEquals("90.6%")
 
             // 改为 3600 并保存
+            composeRule.onNodeWithTag("edit_design").performScrollTo().performClick()
             composeRule.onNodeWithTag("design_capacity_input")
-                .performScrollTo()
                 .performClick()
                 .performTextReplacement("3600")
             composeRule.onNodeWithTag("save_design").performClick()
 
             waitForText("设计容量已更新为 3600 mAh")
-            composeRule.onNodeWithTag("design_capacity_input").assertIsNotFocused()
+            composeRule.onNodeWithTag("design_capacity_input").assertDoesNotExist()
             // 设置页预览更新为 80.6%（尚可）
             waitForTagTextExact("settings_health_preview", "80.6%")
             composeRule.onNodeWithTag("settings_health_preview").assertTextEquals("80.6%")
@@ -316,9 +332,9 @@ class BatteryScoutUiTest {
 
     private fun restoreDesignCapacity3200() {
         clickTab("tab_SETTINGS")
-        waitForText("电池参数与日志数据")
+        waitForText("数据来源")
+        composeRule.onNodeWithTag("edit_design").performScrollTo().performClick()
         composeRule.onNodeWithTag("design_capacity_input")
-            .performScrollTo()
             .performTextReplacement("3200")
         composeRule.onNodeWithTag("save_design").performClick()
         waitForTagTextExact("settings_health_preview", "90.6%")

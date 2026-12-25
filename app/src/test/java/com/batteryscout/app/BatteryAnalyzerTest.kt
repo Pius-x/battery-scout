@@ -1,5 +1,6 @@
 package com.batteryscout.app
 
+import com.batteryscout.app.data.attention
 import com.batteryscout.app.data.BatteryAnalyzer
 import com.batteryscout.app.data.TrendSeedReader
 import com.batteryscout.app.data.model.BatteryData
@@ -357,6 +358,9 @@ class BatteryAnalyzerTest {
         val timeline = loadSampleData().timeline!!
         val groups = timeline.slice()
         val total = groups.getValue(com.batteryscout.app.data.Mode.ALL)
+        val issues = timeline.attention(total, timeline.end)
+        assertEquals(listOf(39,1,76,5),issues.map { it.count })
+        assertEquals(69,issues[2].runs.size)
         assertEquals(211658L, total.seconds)
         assertEquals(71.48, total.incoming, 0.01)
         assertEquals(75.10, total.outgoing, 0.01)

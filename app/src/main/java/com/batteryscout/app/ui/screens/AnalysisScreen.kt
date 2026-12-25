@@ -32,7 +32,9 @@ internal fun KeySetting() {
     var configured by remember { mutableStateOf(api.configured()) }
     Panel("AI 分析") {
         TextButton({open=true}) { Text("DeepSeek API Key · "+if (configured) "已配置" else "未配置") }
-        Hint("密钥经 Android Keystore 加密，仅保存在本机。手动确认后才发送摘要，可能产生 API 费用。")
+        var privacy by rememberSaveable { mutableStateOf(false) }
+        TextButton({privacy=!privacy}) { Text("隐私与费用说明 ›") }
+        if(privacy) Hint("密钥经 Android Keystore 加密，仅保存在本机。手动确认后才发送摘要，可能产生 API 费用。")
     }
     if (!open) return
     var secret by remember { mutableStateOf("") }
@@ -53,6 +55,7 @@ internal fun KeySetting() {
         } })
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AnalysisScreen(data: BatteryData?, days: List<TrendDay>, capacity: Int, trend: Boolean,
     from: LocalDate, to: LocalDate, apply: (LocalDate, LocalDate)->Unit, switch: (Boolean)->Unit,
@@ -89,25 +92,59 @@ internal fun AnalysisScreen(data: BatteryData?, days: List<TrendDay>, capacity: 
     var confirm by remember(summary) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var report by rememberSaveable(summary) { mutableStateOf("") }
-    LazyColumn(contentPadding=padding,verticalArrangement=spacing) {
-        item {
+    var offline by rememberSaveable(summary) { mutableStateOf(false) }
+    val list=rememberLazyListState()
+    LaunchedEffect(report) { if(report.isNotEmpty()) list.animateScrollToItem(2) }
+    LazyColumn(state=list,contentPadding=padding,verticalArrangement=spacing) {
+        stickyHeader {
+            Column(Modifier.fillMaxWidth().background(Ink.Background)) {
             TextButton(back) { Text("‹ 返回") }
             Title("AI 电池分析")
             Choices(listOf("近期分析","趋势分析"),if(trend) 1 else 0) { if(!busy) switch(it==1) }
             if(trend && days.isNotEmpty() && !busy) DayPicker(days,from,to,apply)
+            }
         }
-        item { Panel("分析摘要") {
+        item { Panel(if(trend) "历史日摘要" else "当前全部日志",listOf(Color(0xff192e4c),Color(0xff282044))) {
             Hint(summary.ifBlank { "没有可用数据，请选择其他范围。" })
             if(summary.isNotEmpty()) {
                 if(api.configured()) Button(enabled=!busy,onClick={confirm=true}) { Text(if(busy) "分析中…" else "开始分析") }
                 else TextButton(settings) { Text("去设置 DeepSeek 密钥 ›") }
-                TextButton(enabled=!busy,onClick={
-                    report="离线预览 · 未调用 AI\n"+summary+"\n建议结合覆盖率复核峰值附近负载，积累多次满电事件后再判断变化。"
-                }) { Text("离线预览报告") }
+                Button(modifier=Modifier.fillMaxWidth(),enabled=!busy,onClick={
+                    offline=true
+                    report="离线预览 · 未调用 AI · "+java.time.LocalDateTime.now(LogTime.zone).withNano(0).toString()
+                },colors=ButtonDefaults.buttonColors(containerColor=Color(0xff5154c4),contentColor=Color.White)) { Text("离线预览报告") }
+                Hint("本机预览不联网、不产生费用。仅在确认发送时调用 DeepSeek。")
             }
         } }
         if(report.isNotEmpty()) item { Panel("分析结果") {
-            Text(report,color=Ink.Text)
+            if(!offline) Text(report,color=Ink.Text) else {
+                Hint(report)
+                if(trend) {
+                    val rows=days.filter { it.d in from.toString()..to.toString() && !it.legacyUtc }
+                    val highest=rows.filter { it.energy!=null }.maxByOrNull { it.energy!! }
+                    val full=rows.count { it.fcc>0 }
+                    Title(if(rows.any { it.coverageMinutes<1368 }) "部分日期覆盖不足，谨慎比较累计耗电" else "按自然日回顾电池表现",16)
+                    Entry("日均放电功率",rows.mapNotNull { it.avgW.takeIf { watts -> watts>0 } }.average().show(" W"))
+                    highest?.let { Entry("观测流出最高日",it.d+" · "+it.energy.show(" Wh")) }
+                    Entry("有效满电天数","$full 天")
+                    Title("建议",15)
+                    Hint(if(full<2) "有效满电日期不足，建议积累更多记录后再比较容量。" else "优先比较温度和负载相近的完整日期。")
+                    Hint("数据局限 · 每日摘要不能还原单次协议和耗电应用。")
+                } else if(data!=null && timeline!=null) {
+                    val info=data.summary
+                    Title(if(info.fullEvents<2) "有效满电不足两次，暂不能判断衰减" else "本期有效满电 ${info.fullEvents} 次",16)
+                    Entry("估算满电容量",info.fcc.takeIf { it>0 }.show(" mAh",0))
+                    Entry("平均放电功率",info.avgDischargeW.show(" W"))
+                    peak?.let { Hint(LogTime.formatFull(it.epochSec)+" 放电峰值 "+it.watts.show(" W")+"，单点峰值不能说明持续重载。") }
+                    Entry("稳定效率",info.stableEff.show("%",1))
+                    Hint("稳定段有 ${info.stableSamples} 组配对，充电阶段会影响效率。")
+                    val hot=timeline.points.maxByOrNull { it.tbat }
+                    hot?.let { Entry("最高温度","${it.tbat} ℃ · ${it.mode.title}"); Hint(LogTime.formatFull(it.epochSec)) }
+                    Title("建议",15)
+                    Hint("回看峰值附近的负载时长，记录多次自然充满后再比较容量。")
+                    Hint("数据局限 · 缺测不计为待机，无法推断具体应用或剩余寿命。")
+                }
+            }
             if(trend || peak!=null) TextButton({jump(if(trend) null else peak?.epochSec)}) { Text(if(trend) "查看放电趋势 ›" else "定位放电峰值 ›") }
         } }
     }
@@ -115,6 +152,7 @@ internal fun AnalysisScreen(data: BatteryData?, days: List<TrendDay>, capacity: 
         text={Text("仅发送页面所列摘要，不发送原始日志、目录或设备标识。可能产生 API 费用。结果仅供参考。")},
         confirmButton={TextButton({
             confirm=false
+            offline=false
             busy=true
             scope.launch {
                 try { report = java.time.LocalDateTime.now(LogTime.zone).withNano(0).toString()+"\n"+api.explain(summary) }

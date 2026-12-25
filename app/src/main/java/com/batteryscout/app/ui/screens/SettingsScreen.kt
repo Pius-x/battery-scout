@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.batteryscout.app.SyncNotifications
 import com.batteryscout.app.autoStartPage
 import com.batteryscout.app.data.HealthCalculator
+import com.batteryscout.app.data.Mode
 import com.batteryscout.app.data.ThresholdRules
 import com.batteryscout.app.data.model.BatteryData
 import com.batteryscout.app.data.update.UpdateCheckResult
@@ -115,6 +116,8 @@ fun SettingsScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var permissions by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val save: () -> Unit = {
         if (inputValue == null) {
@@ -123,6 +126,7 @@ fun SettingsScreen(
             saving = true
             scope.launch(Dispatchers.Main.immediate) {
                 if (onSaveDesign(inputValue)) {
+                    editing=false
                     designInput = inputValue.toString()
                     focus.clearFocus(force = true)
                     keyboard?.hide()
@@ -154,188 +158,58 @@ fun SettingsScreen(
             .verticalScroll(scrollState)
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
     ) {
-        // Header
-        Column(
-            modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 12.dp),
-        ) {
-            BsText(
-                text = "设置",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.2.sp,
-                lineHeight = 25.sp,
-            )
-            Spacer(Modifier.height(3.dp))
-            BsText(
-                text = "电池参数与日志数据",
-                fontSize = 11.5.sp,
-                color = BatteryScoutColors.Muted,
-                lineHeight = 15.sp,
-            )
-        }
-
-        UpdateCard(updateState, onCheckUpdate)
-        Spacer(Modifier.height(12.dp))
-
-        // 电池配置
-        BsCard {
-            CardHead(title = "电池配置", trailing = "")
-            BsText(
-                text = "设计容量（mAh）",
-                fontSize = 11.sp,
-                color = BatteryScoutColors.Muted,
-                lineHeight = 15.sp,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DesignCapacityField(
-                    value = designInput,
-                    onDone = save,
-                    onValueChange = { raw ->
-                        designInput = raw.filter { it.isDigit() }.take(8)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                BsButton(
-                    text = "保存",
-                    primary = true,
-                    modifier = Modifier.testTag("save_design"),
-                    onClick = save,
-                )
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+            Title("设置")
+            if(!updateState.hasUpdate && !updateState.checking && updateState.result==null) {
+                androidx.compose.material3.TextButton(onCheckUpdate,Modifier.testTag("check_update")) { BsText("检查更新",color=BatteryScoutColors.Blue) }
             }
-            BsText(
-                text = if (hasFcc) {
-                    "出厂标称容量，可在手机参数或电池标签查到。健康度估算 = 满电容量（FCC）${fcc} mAh ÷ 设计容量 × 100%。"
-                } else {
-                    "出厂标称容量，可在手机参数或电池标签查到。暂无满电容量（FCC）数据。"
-                },
-                fontSize = 10.5.sp,
-                color = BatteryScoutColors.Muted2,
-                lineHeight = 17.sp,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.035f))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BsText(
-                        text = "健康度估算",
-                        fontSize = 12.sp,
-                        color = BatteryScoutColors.Muted,
-                        lineHeight = 18.sp,
-                    )
-                    BsText(
-                        text = when {
-                            !hasFcc -> "数据不足"
-                            previewValid -> "${Format.jsNumber(previewPct)}%"
-                            else -> "—"
-                        },
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (previewValid) previewStyle.color else BatteryScoutColors.ThresholdUnknown,
-                        lineHeight = 18.sp,
-                        modifier = Modifier.testTag("settings_health_preview"),
-                    )
-                    if (previewValid) {
-                        BsText("（${previewStyle.verdict.label}）", color = previewStyle.color, fontSize = 12.sp, lineHeight = 18.sp)
-                    }
+        }
+        if(updateState.hasUpdate || updateState.checking || updateState.result!=null) UpdateCard(updateState,onCheckUpdate)
+        else BsText("${updateState.displayVersionName} (build ${updateState.displayVersionCode})",
+            Modifier.testTag("version_text"),color=BatteryScoutColors.Muted,fontSize=12.sp)
+        Spacer(Modifier.height(12.dp))
+        Panel("数据来源") {
+            if(needsDirectory) Hint("未选择目录") else LogDirRow(logDir)
+            if(summary!=null) {
+                Hint(summary.timeRange)
+                Entry("日志文件","${summary.files} 个 · ${Format.thousand(summary.fgRows)} 条采样")
+                val coverage=remember(data) { data?.timeline?.slice()?.get(Mode.ALL)?.seconds }
+                Entry("有效覆盖",coverage?.let { it*100.0/summary.spanSeconds }.show("%",1))
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                androidx.compose.material3.TextButton(onOpenDirSheet) { BsText("选择日志目录",color=BatteryScoutColors.Blue) }
+                androidx.compose.material3.FilledTonalButton(onSyncNow,enabled=!syncing && !needsDirectory) { BsText(if(syncing) "同步中…" else "立即同步") }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Panel {
+            Row(Modifier.fillMaxWidth().testTag("edit_design").clickable {
+                designInput=designCapacity.takeIf { it>0 }?.toString().orEmpty()
+                editing=true
+            }.padding(vertical=8.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+                Hint("设计容量")
+                BsText(if(designCapacity>0) "$designCapacity mAh  ›" else "未配置  ›",color=BatteryScoutColors.Blue)
+            }
+            if(designCapacity>0 && hasFcc) {
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Hint("健康度估算")
+                    BsText(HealthCalculator.percent(fcc,designCapacity).show("%",1),Modifier.testTag("settings_health_preview"))
+                    BsText("（${HealthCalculator.rating(fcc,designCapacity).label}）")
                 }
-                if (previewValid && previewRawPct > ThresholdRules.CHECK_DESIGN) {
-                    BsText(
-                        "估算值超过 ${ThresholdRules.CHECK_DESIGN}%，请核对设计容量是否与电池标称容量一致。",
-                        color = previewStyle.color, fontSize = 12.sp, lineHeight = 18.sp,
-                    )
-                }
-                val events = summary?.fullEvents ?: 0
-                val confidence = ThresholdRules.healthConfidence(events)
-                BsText(
-                    "估算可信度：${confidence.label}（满电事件 $events 次）",
-                    modifier = Modifier.padding(top = 4.dp),
-                    color = confidence.color(), fontSize = 12.sp, lineHeight = 18.sp,
-                )
             }
+            HorizontalDivider(color=BatteryScoutColors.Line)
+            SyncToggleRow(title="自动同步日志",subtitle=if(needsDirectory) "请先授权日志目录" else "上次同步 · ${lastSync ?: "暂无记录"}",
+                checked=syncOn,onCheckedChange=onToggleSync)
+            androidx.compose.material3.TextButton({permissions=!permissions}) { BsText(if(permissions) "▾ 后台采集权限" else "▸ 后台采集权限",color=BatteryScoutColors.Blue) }
+            if(permissions) SystemSettingsRows(onToast)
         }
+        if(editing) androidx.compose.material3.AlertDialog(onDismissRequest={editing=false},title={BsText("设计容量（mAh）")},
+            text={Column {
+                DesignCapacityField(value=designInput,onDone=save,onValueChange={raw->designInput=raw.filter {it.isDigit()}.take(8)},modifier=Modifier.fillMaxWidth())
+                Hint(if(inputValue==null) "请输入 500–30000 之间的容量" else if(previewValid) "预估健康度 "+previewPct.show("%",1) else "暂无有效满电数据")
+            }},confirmButton={androidx.compose.material3.TextButton(save,Modifier.testTag("save_design"),enabled=!saving) { BsText("保存") }},
+            dismissButton={androidx.compose.material3.TextButton({editing=false}) { BsText("取消") }})
         Spacer(Modifier.height(12.dp))
-
-        // 后台采集
-        BsCard {
-            CardHeadChip(
-                title = "后台采集",
-                chipText = when {
-                    needsDirectory -> "未选择目录"
-                    syncing -> "同步中"
-                    syncOn -> "已开启"
-                    else -> "已关闭"
-                },
-                chipColor = if (!needsDirectory && syncOn) BatteryScoutColors.Green else BatteryScoutColors.Muted,
-                chipBgAlpha = if (!needsDirectory && syncOn) 0.14f else 0.08f,
-            )
-            SyncToggleRow(
-                title = "自动同步日志",
-                subtitle = when {
-                    needsDirectory -> "请先选择日志目录，再开启自动同步"
-                    syncOn -> "约每天一次，具体时间由系统安排"
-                    else -> "已暂停 · 不会自动读取新日志"
-                },
-                checked = syncOn,
-                onCheckedChange = onToggleSync,
-            )
-            Spacer(Modifier.height(8.dp))
-            if (!needsDirectory) KvRow("上次同步", lastSync ?: "暂无记录")
-
-            SystemSettingsRows(onToast)
-            Spacer(Modifier.height(10.dp))
-            BsButton(
-                text = when {
-                    syncing -> "同步中…"
-                    needsDirectory -> "选择目录后同步"
-                    else -> "立即同步"
-                },
-                onClick = {
-                    if (!syncing) {
-                        if (needsDirectory) onOpenDirSheet() else onSyncNow()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-
-        // 日志数据
-        BsCard {
-            CardHead(title = "日志数据", trailing = "")
-            if (needsDirectory) KvRow("日志目录", "未选择目录") else LogDirRow(logDir = logDir)
-            if (summary != null) {
-                KvRow("文件", "${summary.files} 个 · ${Format.thousand(summary.totalRows)} 行")
-                BsText("时间范围 · UTC+8", Modifier.padding(top = 9.dp), color = BatteryScoutColors.Muted, fontSize = 12.sp)
-                BsText(summary.timeRange, Modifier.padding(vertical = 5.dp), fontSize = 12.sp)
-                KvRow("日志跨度", Format.duration(summary.spanSeconds), showDivider = false)
-            }
-            BsText(
-                text = if (needsDirectory) "选择并授权日志目录后，可同步本机日志。" else "如目录移动或授权失效，请重新选择日志目录。",
-                fontSize = 10.5.sp,
-                color = BatteryScoutColors.Muted2,
-                lineHeight = 17.sp,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            BsButton(
-                text = "选择日志目录",
-                onClick = onOpenDirSheet,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-
         KeySetting()
         Spacer(Modifier.height(12.dp))
         var expanded by remember { mutableStateOf(false) }
@@ -356,6 +230,7 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(12.dp))
 
+        Title("关于 Battery Scout",16)
         BsText("支持 Flyme mpower 日志 · 本地分析 · AI 联网需手动确认", color = BatteryScoutColors.Muted2, fontSize = 11.sp)
     }
 }
@@ -669,7 +544,7 @@ private fun KeepRow(
 }
 
 @Composable
-private fun ThresholdRow(kind: ThresholdRules.Kind) {
+internal fun ThresholdRow(kind: ThresholdRules.Kind) {
     var expanded by rememberSaveable(kind) { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth()
