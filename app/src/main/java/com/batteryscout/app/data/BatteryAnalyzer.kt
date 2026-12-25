@@ -112,9 +112,28 @@ object BatteryAnalyzer {
             statusStats = statusStats,
             sessions = sessions,
         )
-        val trend = mergeTrend(trendSeed, days, samplesByDay, statsByDay, usbByEpoch)
+        val timeline = events?.let { Timeline(fgSamples, usbByEpoch, chargerEvents, it.first, it.last) }
+        val trend = mergeTrend(trendSeed, days, samplesByDay, statsByDay, usbByEpoch).map { row ->
+            if (timeline == null || row.d !in samplesByDay) return@map row
+            val midnight = java.time.LocalDate.parse(row.d).atStartOfDay(LogTime.zone).toEpochSecond()
+            val readings = timeline.slice(midnight, midnight + 86400)
+            val total = readings.getValue(Mode.ALL)
+            val charge = readings.getValue(Mode.IN)
+            val discharge = readings.getValue(Mode.OUT)
+            row.copy(
+                energy = total.outgoing.takeIf { total.seconds > 0 },
+                drain = discharge.speed?.takeIf { it < 0 }?.let { -it },
+                stable = median(charge.stable)?.takeIf { charge.stable.size >= ThresholdRules.MIN_RELIABLE_SAMPLES },
+                chargePower = charge.power.takeIf { it.isFinite() },
+                chargePeak = charge.points.maxOfOrNull { it.tbat.toDouble() },
+                dischargePeak = discharge.points.maxOfOrNull { it.tbat.toDouble() },
+                hotMinutes = (total.hot[0] / 60.0).takeIf { total.seconds > 0 },
+                highMinutes = (total.hot[1] / 60.0).takeIf { total.seconds > 0 },
+            )
+        }
 
         return BatteryData(
+            timeline = timeline,
             summary = summary,
             sessions = sessions,
             dischargePts = discharge.points,

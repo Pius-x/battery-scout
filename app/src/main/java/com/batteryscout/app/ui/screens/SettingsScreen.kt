@@ -109,7 +109,7 @@ fun SettingsScreen(
     val scrollState = rememberScrollState()
 
     var designInput by remember(designCapacity) {
-        mutableStateOf(designCapacity.toString())
+        mutableStateOf(designCapacity.takeIf { it > 0 }?.toString().orEmpty())
     }
     val inputValue = designInput.trim().toIntOrNull()?.takeIf { it in 500..30000 }
     val focus = LocalFocusManager.current
@@ -336,9 +336,14 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(12.dp))
 
-        // 阈值参考
+        KeySetting()
+        Spacer(Modifier.height(12.dp))
+        var expanded by remember { mutableStateOf(false) }
         BsCard {
-            CardHead(title = "阈值参考", trailing = "")
+            androidx.compose.material3.TextButton({ expanded = !expanded }) {
+                BsText(if (expanded) "阈值参考 ▴" else "阈值参考 ▾")
+            }
+            if (!expanded) return@BsCard
             BsText(
                 "以下区间是通用锂电池经验值，不是厂商诊断结果。点开指标可查看计算方法和等级区间。",
                 color = BatteryScoutColors.Muted, fontSize = 11.5.sp, lineHeight = 17.sp,
@@ -351,7 +356,7 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(12.dp))
 
-        BsText("支持 Flyme mpower 日志 · 日志仅在本机分析", color = BatteryScoutColors.Muted2, fontSize = 11.sp)
+        BsText("支持 Flyme mpower 日志 · 本地分析 · AI 联网需手动确认", color = BatteryScoutColors.Muted2, fontSize = 11.sp)
     }
 }
 

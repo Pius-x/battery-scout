@@ -71,29 +71,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.batteryscout.app.ui.components.BsText
-import com.batteryscout.app.ui.screens.ChargeScreen
+import com.batteryscout.app.ui.screens.*
 import com.batteryscout.app.ui.screens.DirPickerSheetHost
-import com.batteryscout.app.ui.screens.DischargeScreen
-import com.batteryscout.app.ui.screens.OverviewScreen
-import com.batteryscout.app.ui.screens.SessionDetailScreen
 import com.batteryscout.app.ui.screens.SettingsScreen
-import com.batteryscout.app.ui.screens.TrendScreen
 import com.batteryscout.app.ui.theme.BatteryScoutColors
 import kotlinx.coroutines.delay
 
-/** 底部 5 个一级 Tab。 */
 private enum class MainTab(val label: String) {
     OVERVIEW("概览"),
-    CHARGE("充电"),
-    DISCHARGE("放电"),
+    CHARGE("充放电"),
+
     TREND("趋势"),
     SETTINGS("设置");
 
     val icon: ImageVector
         get() = when (this) {
             OVERVIEW -> Icons.Outlined.GridView
+
             CHARGE -> Icons.Filled.Bolt
-            DISCHARGE -> Icons.Outlined.BatteryStd
             TREND -> Icons.AutoMirrored.Outlined.TrendingUp
             SETTINGS -> Icons.Outlined.Tune
         }
@@ -109,10 +104,25 @@ fun BatteryScoutApp(viewModel: BatteryViewModel) {
     val context = LocalContext.current
     val pages = rememberSaveableStateHolder()
     var tabName by rememberSaveable { mutableStateOf(MainTab.OVERVIEW.name) }
-    var sessionId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var sessionId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pane by rememberSaveable { mutableStateOf(0) }
+    var jump by rememberSaveable { mutableStateOf<Long?>(null) }
+    var generation by rememberSaveable { mutableStateOf(0) }
+    var analysis by rememberSaveable { mutableStateOf(false) }
+    var aiTrend by rememberSaveable { mutableStateOf(false) }
+    var aiJump by rememberSaveable { mutableStateOf(false) }
+    var from by rememberSaveable { mutableStateOf<java.time.LocalDate?>(null) }
+    var to by rememberSaveable { mutableStateOf<java.time.LocalDate?>(null) }
+    val days = state.data?.trend?.ifEmpty { state.history } ?: state.history
+    val last = days.lastOrNull()?.let { java.time.LocalDate.parse(it.d) } ?: java.time.LocalDate.now()
+    val end = to ?: last
+    val start = from ?: end.minusDays(6)
+    val applyDates: (java.time.LocalDate,java.time.LocalDate)->Unit = { first, final -> from=first;to=final }
+    fun openAnalysis(trend: Boolean) { analysis=true;aiTrend=trend }
+    fun closeAnalysis() { analysis=false;aiJump=false }
     var showDirSheet by rememberSaveable { mutableStateOf(false) }
-    val currentTab = MainTab.entries.firstOrNull { it.name == tabName } ?: MainTab.OVERVIEW
-    BackHandler(sessionId != null) { sessionId = null }
+    val currentTab = MainTab.entries.firstOrNull { it.name == tabName } ?: if(tabName=="DISCHARGE") MainTab.CHARGE else MainTab.OVERVIEW
+    BackHandler(analysis || aiJump) { if(aiJump) { analysis=true;aiJump=false } else closeAnalysis() }
 
     var toast by remember { mutableStateOf<ToastData?>(null) }
     val showToast: (String) -> Unit = { message ->
@@ -167,6 +177,16 @@ fun BatteryScoutApp(viewModel: BatteryViewModel) {
             ) {
                 val data = state.data
                 when {
+                    analysis -> pages.SaveableStateProvider("analysis:${state.logDir}") {
+                        AnalysisScreen(data,days,state.designCapacity,aiTrend,start,end,applyDates,{aiTrend=it},
+                            { closeAnalysis();tabName=MainTab.SETTINGS.name },{ closeAnalysis() }) { time ->
+                            analysis=false;aiJump=true;jump=time;generation++;sessionId=null;pane=0
+                            tabName=if(time==null) MainTab.TREND.name else MainTab.CHARGE.name
+                        }
+                    }
+                    currentTab == MainTab.TREND && days.isNotEmpty() -> pages.SaveableStateProvider("trend:${state.logDir}:$aiJump") {
+                        DailyScreen(days,state.designCapacity,start,end,applyDates,{openAnalysis(true)},aiJump)
+                    }
                     currentTab == MainTab.SETTINGS -> pages.SaveableStateProvider("settings") {
                         SettingsScreen(
                             data = data,
@@ -185,87 +205,39 @@ fun BatteryScoutApp(viewModel: BatteryViewModel) {
                             onToast = showToast,
                         )
                     }
-                    currentTab == MainTab.TREND && data == null && state.history.isNotEmpty() -> TrendScreen(
-                        trend = state.history, designCapacity = state.designCapacity, logDir = state.logDir,
-                        lastSync = state.lastSync, syncOn = state.syncOn, onToggleSync = onToggleSync,
-                    )
+                    data == null && days.isNotEmpty() && currentTab == MainTab.OVERVIEW -> {
+                        androidx.compose.material3.TextButton({openAnalysis(true)}) { BsText("AI 趋势分析 ›") }
+                    }
+
                     data == null && state.error != null && !state.needsDirectory -> ErrorView(
                         message = state.error.orEmpty(),
                         onRetry = { viewModel.refresh() },
                         onChoose = { showDirSheet = true },
                     )
                     data == null -> StartView(currentTab, state.loading) { showDirSheet = true }
-                    else -> {
-                        val screenKey = when (currentTab) {
-                            MainTab.OVERVIEW -> "overview"
-                            MainTab.CHARGE -> sessionId?.let { "session:$it" } ?: "charge"
-                            MainTab.DISCHARGE -> "discharge"
-                            MainTab.TREND -> "trend"
-                            MainTab.SETTINGS -> "settings"
-                        }
-                        // 直接切换可交互页面，过渡只作用于新页面的绘制层。
-                        val currentData = data
-                        pages.SaveableStateProvider(screenKey) {
-                            val entrance = remember { Animatable(0f) }
-                            LaunchedEffect(Unit) { entrance.animateTo(1f, tween(110)) }
-                            Box(Modifier.fillMaxSize().graphicsLayer {
-                                alpha = 0.82f + 0.18f * entrance.value
-                                translationY = 5.dp.toPx() * (1f - entrance.value)
-                            }) {
-                                val key = screenKey
-                                when {
-                                    key == "overview" -> OverviewScreen(
-                                        data = currentData,
-                                        designCapacity = state.designCapacity,
-                                        onRefresh = { viewModel.refresh() },
-                                        refreshing = state.loading,
-                                        onOpenChargeAll = {
-                                            tabName = MainTab.CHARGE.name
-                                            sessionId = null
-                                        },
-                                        onOpenSession = { id ->
-                                            tabName = MainTab.CHARGE.name
-                                            sessionId = id
-                                        },
-                                    )
-                                    key == "charge" -> ChargeScreen(
-                                        data = currentData,
-                                        onOpenSession = { id -> sessionId = id },
-                                    )
-                                    key.startsWith("session:") -> {
-                                        val id = key.removePrefix("session:").toIntOrNull()
-                                        val session = currentData.sessions.firstOrNull { it.id == id }
-                                        if (session != null) {
-                                            SessionDetailScreen(
-                                                session = session,
-                                                onBack = { sessionId = null },
-                                            )
-                                        } else {
-                                            ChargeScreen(
-                                                data = currentData,
-                                                onOpenSession = { sid -> sessionId = sid },
-                                            )
-                                        }
-                                    }
-                                    key == "discharge" -> DischargeScreen(data = currentData)
-                                    key == "trend" -> TrendScreen(
-                                        trend = currentData.trend,
-                                        lastSync = state.lastSync,
-                                        designCapacity = state.designCapacity,
-                                        logDir = state.logDir,
-                                        syncOn = state.syncOn,
-                                        onToggleSync = onToggleSync,
-                                    )
-                                }
-                            }
+                    currentTab == MainTab.OVERVIEW -> pages.SaveableStateProvider("overview:${state.logDir}") {
+                        OverviewV3(data,state.designCapacity,{tabName=MainTab.SETTINGS.name},{viewModel.refresh()},{openAnalysis(false)}) {
+                            sessionId=it?.start
+                            pane=1
+                            generation++
+                            jump=null
+                            tabName=MainTab.CHARGE.name
                         }
                     }
+                    currentTab == MainTab.CHARGE && data.timeline!=null -> pages.SaveableStateProvider("flow:${state.logDir}:$generation") {
+                        Unified(data.timeline, if(tabName=="DISCHARGE") 2 else 0,pane,sessionId,jump) {
+                            sessionId=null;tabName=MainTab.OVERVIEW.name;generation++;pane=0
+                        }
+                    }
+                    else -> BsText("没有可用采样")
                 }
             }
             BottomTabBar(
                 selected = currentTab,
                 hasUpdate = updateState.hasUpdate,
                 onSelect = { tab ->
+                    if (sessionId!=null || jump!=null) { generation++;pane=0;jump=null }
+                    closeAnalysis()
                     tabName = tab.name
                     sessionId = null
                     showDirSheet = false
@@ -284,6 +256,7 @@ fun BatteryScoutApp(viewModel: BatteryViewModel) {
             onDirectorySelected = { uri ->
                 showDirSheet = false
                 sessionId = null
+                pane=0;jump=null;from=null;to=null;generation++;closeAnalysis()
                 viewModel.refresh(uri)
             },
         )

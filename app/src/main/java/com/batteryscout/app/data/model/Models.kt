@@ -229,6 +229,14 @@ data class TrendDay(
     val coverageMinutes: Int = -1,
     val resistance: Int? = null,
     val legacyUtc: Boolean = false,
+    val energy: Double? = null,
+    val drain: Double? = null,
+    val stable: Double? = null,
+    val chargePower: Double? = null,
+    val chargePeak: Double? = null,
+    val dischargePeak: Double? = null,
+    val hotMinutes: Double? = null,
+    val highMinutes: Double? = null,
 ) : java.io.Serializable
 
 /** 日志目录中的一个文件（「选择日志目录」弹层列表行）：lines 为非空行数，isLog 表示是否为 mpower 日志。 */
@@ -250,4 +258,5 @@ data class BatteryData(
     /** 放电曲线所选区间的起止时间（MM-dd HH:mm）；无放电区间时为空串。 */
     val dischargeStart: String = "",
     val dischargeEnd: String = "",
+    val timeline: com.batteryscout.app.data.Timeline? = null,
 ) : java.io.Serializable

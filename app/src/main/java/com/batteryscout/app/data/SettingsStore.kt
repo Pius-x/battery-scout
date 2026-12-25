@@ -99,17 +99,35 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 coverageMinutes = row.optInt(7, -1),
                 resistance = row.optInt(8, 0).takeIf { it > 0 },
                 legacyUtc = row.optBoolean(9, true),
+                energy = row.optDouble(10, Double.NaN).takeIf { it.isFinite() },
+                drain = row.optDouble(11, Double.NaN).takeIf { it.isFinite() },
+                stable = row.optDouble(12, Double.NaN).takeIf { it.isFinite() },
+                chargePower = row.optDouble(13, Double.NaN).takeIf { it.isFinite() },
+                chargePeak = row.optDouble(14, Double.NaN).takeIf { it.isFinite() },
+                dischargePeak = row.optDouble(15, Double.NaN).takeIf { it.isFinite() },
+                hotMinutes = row.optDouble(16, Double.NaN).takeIf { it.isFinite() },
+                highMinutes = row.optDouble(17, Double.NaN).takeIf { it.isFinite() },
             )
         }
     }
 
     suspend fun saveHistory(source: String, fresh: List<TrendDay>): List<TrendDay> {
-        val days = (history(source) + fresh).associateBy { it.d }.toSortedMap().values.toList()
+        val merged = history(source).associateBy { it.d }.toMutableMap()
+        for (day in fresh) {
+            val old = merged[day.d]
+            if (old == null || (old.legacyUtc && !day.legacyUtc) ||
+                (old.legacyUtc == day.legacyUtc && day.coverageMinutes >= old.coverageMinutes)) {
+                merged[day.d] = day
+            }
+        }
+        val days = merged.toSortedMap().values.toList()
         val rows = JSONArray()
         for (day in days) {
             rows.put(JSONArray().put(day.d).put(day.fcc).put(day.cycle).put(day.tAvg.takeIf { it.isFinite() })
                 .put(day.charges).put(day.avgW).put(day.eff)
-                .put(day.coverageMinutes).put(day.resistance).put(day.legacyUtc))
+                .put(day.coverageMinutes).put(day.resistance).put(day.legacyUtc)
+                .put(day.energy).put(day.drain).put(day.stable).put(day.chargePower)
+                .put(day.chargePeak).put(day.dischargePeak).put(day.hotMinutes).put(day.highMinutes))
         }
         dataStore.edit { prefs ->
             check(prefs[TREE_URI_KEY] == source)
@@ -125,7 +143,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
     }
 
     companion object {
-        const val DEFAULT_DESIGN_CAPACITY = 3200
+        const val DEFAULT_DESIGN_CAPACITY = 0
         const val DEFAULT_LOG_DIR = "未选择目录"
         private val TREE_URI_KEY = stringPreferencesKey("log_tree_uri")
         const val DEFAULT_SYNC_ON = false

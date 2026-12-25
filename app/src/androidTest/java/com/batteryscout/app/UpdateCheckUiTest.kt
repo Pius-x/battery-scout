@@ -25,7 +25,8 @@ class UpdateCheckUiTest {
     @Before
     fun openSettings() {
         composeRule.waitUntil(30_000) {
-            composeRule.onAllNodesWithText("Battery Scout").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("从电池日志开始").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("电池概览").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("tab_SETTINGS").performClick()
     }
@@ -40,7 +41,8 @@ class UpdateCheckUiTest {
         composeRule.onNodeWithTag("check_update").assertHasClickAction().assertTextEquals("检查更新")
         composeRule.onNodeWithTag("update_tab_dot").assertDoesNotExist()
         composeRule.onNodeWithTag("tab_OVERVIEW").performClick()
-        composeRule.onNodeWithText("Battery Scout").assertIsDisplayed()
+        val overview = if (composeRule.onAllNodesWithText("电池概览").fetchSemanticsNodes().isEmpty()) "Battery Scout" else "电池概览"
+        composeRule.onNodeWithText(overview).assertIsDisplayed()
         composeRule.onNodeWithTag("update_banner").assertDoesNotExist()
     }
 
@@ -50,6 +52,6 @@ class UpdateCheckUiTest {
         composeRule.onNodeWithText("选择文件夹").assertIsDisplayed().assertHasClickAction()
         composeRule.onNodeWithText("取消").performClick()
         composeRule.onNodeWithText("选择文件夹").assertDoesNotExist()
-        composeRule.onNodeWithText("选择日志目录").assertIsDisplayed()
+        composeRule.onNodeWithText("选择日志目录").performScrollTo().assertIsDisplayed()
     }
 }

@@ -259,7 +259,9 @@ class BatteryAnalyzerTest {
             TrendDay("2026-12-23", 0, 1313, 30.9, 5, 1.47, 91, 1250),
             TrendDay("2026-12-24", 0, 1314, 29.1, 2, 1.26, 93, 427),
         )
-        assertEquals(expected, trend.takeLast(4))
+        assertEquals(expected, trend.takeLast(4).map { it.originalColumns() })
+        assertEquals(75.10, trend.takeLast(4).sumOf { it.energy!! }, 0.01)
+        assertEquals(87.315, trend.takeLast(4).first().stable!!, 0.01)
     }
 
     @Test
@@ -342,8 +344,31 @@ class BatteryAnalyzerTest {
         assertEquals(data.summary.statusDur.discharging, data.days.sumOf { it.disMin })
 
         // 2 W × 60 秒 + 4 W × 180 秒 + 12 W × 1 秒；断档不计入，跨午夜区间两天各占 1 秒。
-        assertEquals(TrendDay("2026-01-01", 3000, 9, 25.1, 0, 3.54, 80, 7), trend.first())
-        assertEquals(TrendDay("2026-01-02", 0, 10, 50.0, 0, 12.0, 0, 1), trend.last())
+        assertEquals(TrendDay("2026-01-01", 3000, 9, 25.1, 0, 3.54, 80, 7), trend.first().originalColumns())
+        assertEquals(TrendDay("2026-01-02", 0, 10, 50.0, 0, 12.0, 0, 1), trend.last().originalColumns())
+    }
+
+    private fun TrendDay.originalColumns() = TrendDay(
+        d, fcc, cycle, tAvg, charges, avgW, eff, coverageMinutes, resistance, legacyUtc
+    )
+
+    @Test
+    fun unifiedTimelineMatchesSampleAndClipsSessions() {
+        val timeline = loadSampleData().timeline!!
+        val groups = timeline.slice()
+        val total = groups.getValue(com.batteryscout.app.data.Mode.ALL)
+        assertEquals(211658L, total.seconds)
+        assertEquals(71.48, total.incoming, 0.01)
+        assertEquals(75.10, total.outgoing, 0.01)
+        assertEquals(-43, total.delta)
+        assertEquals(listOf(25097L, 182661L, 3900L, 0L), groups.values.drop(1).map { it.seconds })
+        assertEquals(listOf(487, -552, 22, 0), groups.values.drop(1).map { it.delta })
+        timeline.periods.forEach { period ->
+            timeline.slice(period.start, period.end, true).values.forEach { group ->
+                assertTrue(group.rateSeconds <= group.seconds)
+                if (group.seconds < 60) assertEquals(null, group.speed)
+            }
+        }
     }
 
     private fun analyze(lines: List<String>) = BatteryAnalyzer.analyze(listOf(LogFile("test", lines.joinToString("\n"))))
