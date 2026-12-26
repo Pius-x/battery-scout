@@ -35,6 +35,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class BatteryUiState(
+    val source: String? = null,
+    val replacement: Long? = null,
     val loading: Boolean = true,
     val data: BatteryData? = null,
     val designCapacity: Int = SettingsStore.DEFAULT_DESIGN_CAPACITY,
@@ -134,6 +136,8 @@ class BatteryViewModel(
 
     val uiState = combine(store.settings, logs) { settings, state ->
         state.copy(
+            source = settings.treeUri,
+            replacement = settings.replacement,
             designCapacity = settings.designCapacity,
             logDir = settings.logDir,
             syncOn = settings.syncOn && settings.treeUri != null,
@@ -203,6 +207,20 @@ class BatteryViewModel(
         true
     } catch (_: java.io.IOException) {
         false
+    }
+
+    fun markReplacement(time: Long?) {
+        val source = uiState.value.source ?: return
+        viewModelScope.launch {
+            try {
+                store.setReplacement(source, time)
+                messages.send(if (time == null) "已撤销换电标记" else "已标记换电，历史记录已保留")
+            } catch (error: java.io.IOException) {
+                messages.send("换电标记保存失败")
+            } catch (error: IllegalStateException) {
+                messages.send("目录已改变，请重新选择")
+            }
+        }
     }
 
     fun setSyncOn(enabled: Boolean) {

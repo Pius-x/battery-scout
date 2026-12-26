@@ -62,7 +62,7 @@ internal fun Choices(labels: List<String>, index: Int, select: (Int) -> Unit) {
 internal fun ScoutChart(
     dots: List<Dot>, start: Long, end: Long, labels: List<String>, index: Int, unit: String,
     change: (Int) -> Unit, daily: Boolean = false, initial: Long? = null, events: Map<Long,String> = emptyMap(),
-    capacity:Int=0, fcc:Int=0, assessment:@Composable ()->Unit={},
+    marker:Long?=null, capacity:Int=0, fcc:Int=0, assessment:@Composable ()->Unit={},
     selection: @Composable (Long) -> Unit = {},
 ) {
     var showEvents by rememberSaveable(initial) { mutableStateOf(initial!=null) }
@@ -258,7 +258,7 @@ internal fun ScoutChart(
                     while(finish<visible.size) {
                         val prev=visible[finish-1]
                         val current=visible[finish]
-                        if(if(daily) current.time-prev.time!=86400L else current.time!=prev.next || current.time-prev.time>300) break
+                        if(if(daily) current.time-prev.time!=86400L || current.time==marker else current.time!=prev.next || current.time-prev.time>300) break
                         finish++
                     }
                     val segment=visible.subList(begin,finish)
@@ -342,6 +342,11 @@ internal fun ScoutChart(
                         drawContext.canvas.nativeCanvas.drawText(label,position.coerceAtMost(size.width-32.dp.toPx()),
                             if (height<22.dp.toPx()) height+16.dp.toPx() else height-6.dp.toPx(),paint)
                     }
+                }
+                if (daily && marker != null && marker >= left && marker <= left+width) {
+                    val position = horizontal(marker)
+                    drawLine(Ink.Orange, Offset(position,0f), Offset(position,bottom), 1.5.dp.toPx())
+                    drawContext.canvas.nativeCanvas.drawText("换电",position.coerceAtMost(size.width-paint.measureText("换电")),12.dp.toPx(),paint)
                 }
                 if (picked != null) {
                     val cursor = horizontal(picked)

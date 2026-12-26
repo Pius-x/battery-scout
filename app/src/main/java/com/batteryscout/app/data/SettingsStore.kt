@@ -38,6 +38,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val logDir: String = SettingsStore.DEFAULT_LOG_DIR,
         val syncOn: Boolean = SettingsStore.DEFAULT_SYNC_ON,
         val treeUri: String? = null,
+        val replacement: Long? = null,
         val lastSync: String? = null,
     )
 
@@ -51,6 +52,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             logDir = if (uri == null) DEFAULT_LOG_DIR else prefs[LOG_DIR_KEY] ?: "已选日志目录",
             syncOn = prefs[SYNC_ON_KEY] ?: DEFAULT_SYNC_ON,
             treeUri = uri,
+            replacement = uri?.let { prefs[stringPreferencesKey("replacement:$it")]?.toLongOrNull() },
             lastSync = prefs[LAST_SYNC],
         )
     }
@@ -67,6 +69,14 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
     suspend fun current(): Settings = snapshots.first()
 
     /** 更新设计容量（mAh）；非正数忽略。 */
+    suspend fun setReplacement(source: String, time: Long?) {
+        dataStore.edit { prefs ->
+            check(source == prefs[TREE_URI_KEY])
+            val key = stringPreferencesKey("replacement:$source")
+            if (time == null) prefs.remove(key) else prefs[key] = time.toString()
+        }
+    }
+
     suspend fun setDesignCapacity(value: Int) {
         if (value <= 0) return
         dataStore.edit { prefs -> prefs[DESIGN_CAPACITY_KEY] = value }

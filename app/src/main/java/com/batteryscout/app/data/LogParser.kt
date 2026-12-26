@@ -16,7 +16,7 @@ import com.batteryscout.app.data.model.LogEntry
  * 畸形 / 不完整行一律返回 null（由调用方跳过），不抛异常。
  */
 object LogParser {
-    private const val TS_GROUP = "\\[(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})\\]\\[(\\d+)\\]\\[mpower\\]"
+    private const val TS_GROUP = "\\[(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})\\]\\[ *(\\d+)\\]\\[mpower\\]"
 
     private val FUEL_GAUGE_REGEX = Regex(
         "^$TS_GROUP\\[fuelgauge\\] " +
@@ -43,6 +43,7 @@ object LogParser {
     private fun parseFuelGauge(line: String): FuelGaugeSample? {
         val m = FUEL_GAUGE_REGEX.matchEntire(line) ?: return null
         val g = m.groupValues
+        if (g[4] == "Unknown" && g[5] == "Unknown" && g[3] == "0" && (6..14).all { g[it] == "0" }) return null
         val ts = g[1]
         return FuelGaugeSample(
             ts = ts,

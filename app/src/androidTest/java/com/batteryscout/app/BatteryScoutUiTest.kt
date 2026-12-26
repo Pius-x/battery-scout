@@ -134,7 +134,8 @@ class BatteryScoutUiTest {
         waitForText("电池概览")
 
         clickTab("tab_CHARGE")
-        waitForText("值得关注 · 4 类")
+        waitForText("最近 24 小时")
+        waitForText("12-23 10:12:25 — 12-24 10:12:25")
         composeRule.onNodeWithTag("tab_DISCHARGE").assertDoesNotExist()
 
         // 趋势
@@ -177,6 +178,8 @@ class BatteryScoutUiTest {
     @Test
     fun unifiedSessionsAndChart() {
         clickTab("tab_CHARGE")
+        waitForText("最近 24 小时")
+        composeRule.onNodeWithText("全部日志").performClick()
         waitForText("值得关注 · 4 类")
         composeRule.onNodeWithText("极高负载").performClick()
         composeRule.onNodeWithText("定位到对应曲线").performClick()

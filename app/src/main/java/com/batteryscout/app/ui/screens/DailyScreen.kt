@@ -61,7 +61,7 @@ internal fun DayPicker(days: List<TrendDay>, from: LocalDate, to: LocalDate, app
 
 @Composable
 internal fun DailyScreen(days: List<TrendDay>, capacity: Int, from: LocalDate, to: LocalDate,
-    apply: (LocalDate,LocalDate)->Unit, ai: ()->Unit, jump: Boolean) {
+    apply: (LocalDate,LocalDate)->Unit, ai: ()->Unit, jump: Boolean, boundary: Long? = null) {
     var category by rememberSaveable { mutableIntStateOf(if (jump) 1 else 0) }
     var index by rememberSaveable { mutableIntStateOf(if (!jump && capacity==0) 1 else 0) }
     val title = metrics[category][index]
@@ -76,6 +76,8 @@ internal fun DailyScreen(days: List<TrendDay>, capacity: Int, from: LocalDate, t
     var details by rememberSaveable { mutableStateOf(false) }
     val list=rememberLazyListState()
     val scope=rememberCoroutineScope()
+    val changeDay = boundary?.day()
+    val crosses = changeDay != null && changeDay in from..to
     val count = to.toEpochDay()-from.toEpochDay()+1
     LazyColumn(state=list,contentPadding = padding, verticalArrangement = spacing) {
         item {
@@ -86,7 +88,8 @@ internal fun DailyScreen(days: List<TrendDay>, capacity: Int, from: LocalDate, t
         }
         item {
             Hint("有效 ${dots.size} / $count 天 · 部分覆盖 ${rows.count { it.coverageMinutes in 0..1367 }} 天 · 未知 ${rows.count { it.coverageMinutes<0 }} 天")
-            ScoutChart(dots,from.seconds(),to.seconds(),metrics[category],index,unit,{ index=it },daily=true,initial=focus) { time ->
+            if (crosses) Hint("换电 · ${LogTime.formatFull(boundary!!)} · 当日摘要可能包含两块电池")
+            ScoutChart(dots,from.seconds(),to.seconds(),metrics[category],index,unit,{ index=it },daily=true,initial=focus,marker=changeDay?.seconds()) { time ->
                 rows.find { it.d==LogTime.formatDay(time) }?.let {
                     Hint(if (it.legacyUtc) "旧 UTC 摘要" else if (it.coverageMinutes<0) "覆盖未知" else "覆盖 "+(it.coverageMinutes/14.4).show("%",1))
                 }
@@ -103,6 +106,7 @@ internal fun DailyScreen(days: List<TrendDay>, capacity: Int, from: LocalDate, t
                     val values = dots.map { it.value }
                     val delta = (values.last()-values.first()).takeIf { values.size>1 }
                     if (rows.any { it.legacyUtc }) Hint("含旧 UTC 摘要，暂停跨日比较")
+                    else if (crosses) Hint("区间含换电日，暂停跨电池增量和环比。可在概览查看分段对比。")
                     else when(title) {
                         "健康度","满电容量" -> {
                             Entry("首尾变化",delta.show(if (index==0) " 个百分点" else unit))
@@ -122,7 +126,7 @@ internal fun DailyScreen(days: List<TrendDay>, capacity: Int, from: LocalDate, t
                             if (unit=="℃") Entry("达到阈值天数",values.count { it>=if (index==0) 30 else 40 }.toString())
                             if (category==1) {
                                 val prior = days.filter { it.d>=from.minusDays(count).toString() && it.d<from.toString() && it.coverageMinutes>=1368 && !it.legacyUtc }.mapNotNull { it.measure(title,capacity) }
-                                Entry("较上期",if (prior.size.toLong()==count && dots.size==prior.size && dots.none { it.partial })
+                                Entry("较上期",if ((changeDay==null || changeDay !in from.minusDays(count)..to) && prior.size.toLong()==count && dots.size==prior.size && dots.none { it.partial })
                                     (values.average()-prior.average()).show(unit) else "覆盖不足")
                             }
                         }

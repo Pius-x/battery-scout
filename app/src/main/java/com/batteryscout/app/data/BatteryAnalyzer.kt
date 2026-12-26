@@ -366,6 +366,53 @@ object BatteryAnalyzer {
         return events.sortedBy { it.first }.map { it.second }
     }
 
+    data class BatteryPeriod(
+        val fcc: Int, val fullEvents: Int, val resistance: Int?, val reference: Int,
+        val samples: Int, val reliable: Int, val power: Double?, val drain: Double?,
+        val efficiency: Double?, val dischargeSeconds: Long, val stableCount: Int,
+    )
+
+    fun replacementCandidate(timeline: Timeline): Long? {
+        val points = timeline.points
+        return (1 until points.lastIndex).lastOrNull { index ->
+            val current = points[index]
+            val next = points[index + 1]
+            points[index - 1].cycle >= 10 && current.cycle in 0..1 && next.cycle in current.cycle..1 &&
+                current.epochSec > points[index - 1].epochSec && next.epochSec > current.epochSec &&
+                current.vbat > 0 && next.vbat > 0
+        }?.let { points[it].epochSec }
+    }
+
+    fun compareBatteries(timeline: Timeline, boundary: Long): Pair<BatteryPeriod, BatteryPeriod> {
+        fun period(points: List<FuelGaugeSample>): BatteryPeriod {
+            val peaks = recentFullPeaks(points)
+            val resistance = collectResistValues(points)
+            val discharge = Reading()
+            val charging = Reading()
+            points.forEachIndexed { index, point ->
+                if (point.mode == Mode.IN) charging.sample(point, timeline.usb[point.epochSec])
+                if (point.mode != Mode.OUT) return@forEachIndexed
+                val next = points.getOrNull(index + 1) ?: return@forEachIndexed
+                val duration = next.epochSec - point.epochSec
+                if (duration !in 1..300) return@forEachIndexed
+                discharge.interval(point, duration)
+                discharge.rateDelta += next.uiSoc - point.uiSoc
+                discharge.rateSeconds += duration
+            }
+            return BatteryPeriod(
+                peaks.roundedMedian() ?: 0, peaks.size, resistance.reliableMedian,
+                resistance.reliableMedian ?: resistance.all.roundedMedian() ?: 0,
+                resistance.all.size, resistance.reliable.size,
+                (-discharge.power).takeIf { it.isFinite() && it >= 0 },
+                discharge.speed?.takeIf { it < 0 }?.let { -it },
+                median(charging.stable)?.takeIf { charging.stable.size >= ThresholdRules.MIN_RELIABLE_SAMPLES },
+                discharge.seconds, charging.stable.size,
+            )
+        }
+        val (before, after) = timeline.points.partition { it.epochSec < boundary }
+        return period(before) to period(after)
+    }
+
     private class Resistance {
         val all = ArrayList<Double>()
         val reliable = ArrayList<Double>()

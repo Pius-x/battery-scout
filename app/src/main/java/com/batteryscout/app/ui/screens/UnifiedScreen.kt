@@ -119,7 +119,9 @@ private fun RowScope.Tile(name:String, value:String, note:@Composable ()->Unit) 
 }
 
 @Composable
-internal fun OverviewV3(data: BatteryData, capacity: Int, settings: () -> Unit, refresh: () -> Unit, ai: () -> Unit, records: (Period?) -> Unit) {
+internal fun OverviewV3(data: BatteryData, capacity: Int, boundary: Long?,
+    comparison: Pair<BatteryAnalyzer.BatteryPeriod, BatteryAnalyzer.BatteryPeriod>?,
+    mark: (Long?) -> Unit, settings: () -> Unit, refresh: () -> Unit, ai: () -> Unit, records: (Period?) -> Unit) {
     val summary = data.summary
     val timeline = data.timeline
     LazyColumn(contentPadding = padding, verticalArrangement = spacing) {
@@ -130,6 +132,27 @@ internal fun OverviewV3(data: BatteryData, capacity: Int, settings: () -> Unit, 
                 TextButton(refresh,Modifier.testTag("refresh_button")) { Text("刷新") }
             }
             Text(summary.timeRange,Modifier.testTag("log_time_range"),color=Ink.Muted,fontSize=12.sp)
+        }
+        if (timeline != null) item {
+            val candidate = remember(timeline) { BatteryAnalyzer.replacementCandidate(timeline) }
+            if (boundary != null && comparison != null) {
+                Panel("已换电 · " + boundary.short()) {
+                    Hint("健康度和内阻仅使用换电后采样。历史和使用统计保留完整范围。")
+                    var open by rememberSaveable { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton({ open = !open }) { Text(if (open) "收起对比" else "新旧电池对比 ›") }
+                        TextButton({ mark(null) }) { Text("撤销标记") }
+                    }
+                    if (open) BatteryComparison(comparison.first, comparison.second, capacity)
+                }
+            } else if (candidate != null) {
+                Panel("检测到循环次数重置") {
+                    val index = timeline.points.indexOfFirst { it.epochSec == candidate }
+                    Hint("${LogTime.formatFull(candidate)} · ${timeline.points[index-1].cycle} → ${timeline.points[index].cycle} 次")
+                    Hint("若已换电，可将这次采样标为新电池起点。保留全部历史，可撤销。")
+                    TextButton({ mark(candidate) }) { Text("确认换电并启用对比") }
+                }
+            }
         }
         item {
             Panel(gradient=listOf(Color(0xff193330),Color(0xff141c28),Ink.Card)) {
@@ -254,6 +277,27 @@ internal fun OverviewV3(data: BatteryData, capacity: Int, settings: () -> Unit, 
 }
 
 @Composable
+private fun BatteryComparison(old: BatteryAnalyzer.BatteryPeriod, fresh: BatteryAnalyzer.BatteryPeriod, capacity: Int) {
+    fun health(value: Int) = if (value > 0 && capacity > 0) HealthCalculator.rawPercent(value, capacity) else null
+    @Composable fun metric(name: String, before: Number?, after: Number?, unit: String, decimals: Int = 1) {
+        val diff = if (before != null && after != null) after.toDouble()-before.toDouble() else null
+        val change = if (diff != null && before!!.toDouble() != 0.0) 100*diff/before.toDouble() else null
+        HorizontalDivider(color = Ink.Line)
+        Entry(name, before.show(unit,decimals)+" → "+after.show(unit,decimals))
+        if (diff != null) Hint("差值 "+diff.show(if(unit=="%") " 个百分点" else unit,decimals)+" · 相对变化 "+change.show("%",1))
+    }
+    Hint("旧 → 新 · 当前日志范围，缺少有效样本显示 —")
+    metric("满电容量", old.fcc.takeIf { it>0 },fresh.fcc.takeIf { it>0 }," mAh",0)
+    metric("健康度", health(old.fcc),health(fresh.fcc),"%")
+    metric("可靠内阻", old.resistance,fresh.resistance," mΩ",0)
+    metric("平均放电功率", old.power,fresh.power," W",2)
+    metric("每小时耗电", old.drain,fresh.drain," 个百分点",2)
+    metric("稳定充电效率", old.efficiency,fresh.efficiency,"%")
+    Hint("有效放电 ${old.dischargeSeconds.elapsed()} → ${fresh.dischargeSeconds.elapsed()} · 稳定配对 ${old.stableCount} → ${fresh.stableCount} 条")
+    Hint("健康度按同一设计容量计算。负载、温度和采样时长不同，不能直接归因于换电。")
+}
+
+@Composable
 private fun Record(timeline: Timeline, period: Period, hit: String = "", flag:Check?=null, click: () -> Unit) {
     val reading = remember(timeline,period) { timeline.slice(period.start,period.end,true).getValue(Mode.ALL) }
     val span = period.end-period.start
@@ -290,10 +334,12 @@ internal fun Unified(timeline: Timeline, capacity:Int, fcc:Int, initialFilter: I
     var filter by rememberSaveable { mutableIntStateOf(initialFilter) }
     var pane by rememberSaveable { mutableIntStateOf(initialPane) }
     var begin by rememberSaveable { mutableStateOf<Long?>(null) }
+    var recent by rememberSaveable { mutableStateOf(initialPane == 0 && jump == null) }
     var finish by rememberSaveable { mutableStateOf<Long?>(null) }
     var picker by rememberSaveable { mutableStateOf(false) }
     val period = timeline.periods.find { it.start == session }
-    val start = period?.start ?: (begin ?: timeline.start).coerceIn(timeline.start,timeline.end)
+    val defaultStart = if (recent) timeline.end - 86400L else timeline.start
+    val start = period?.start ?: (begin ?: defaultStart).coerceIn(timeline.start,timeline.end)
     val end = period?.end ?: (finish ?: timeline.end).coerceIn(start,timeline.end)
     val active = if (period == null) Mode.entries[filter] else Mode.ALL
     val groups = remember(timeline,start,end,period) { timeline.slice(start,end,period != null) }
@@ -357,11 +403,15 @@ internal fun Unified(timeline: Timeline, capacity:Int, fcc:Int, initialFilter: I
                     Row(Modifier.fillMaxWidth().background(Ink.Card2,RoundedCornerShape(12.dp)).clickable { picker=true }.padding(11.dp),
                         verticalAlignment=Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Title(if(begin==null) "全部日志" else "自定义范围",14)
+                            Title(if(begin!=null) "自定义范围" else if(recent) "最近 24 小时" else "全部日志",14)
                             Hint("${start.short()} — ${end.short()}")
                         }
-                        if(begin!=null) Text("全部日志",Modifier.clickable {begin=null;finish=null},color=Ink.Blue)
-                        else Text("›",color=Ink.Muted,fontSize=21.sp)
+                        Text(if(begin!=null || recent) "全部日志" else "最近 24 小时",Modifier.clickable {
+                            recent = begin == null && !recent
+                            begin=null
+                            finish=null
+                            focus=null
+                        }.padding(vertical=6.dp),color=Ink.Blue,fontSize=13.sp)
                     }
                     Spacer(Modifier.height(8.dp))
                     Choices(listOf("全部","充电","放电"),filter) { filter=it;focus=null }

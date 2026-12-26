@@ -57,7 +57,7 @@ internal fun KeySetting() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun AnalysisScreen(data: BatteryData?, days: List<TrendDay>, capacity: Int, trend: Boolean,
+internal fun AnalysisScreen(data: BatteryData?, boundary: Long?, days: List<TrendDay>, capacity: Int, trend: Boolean,
     from: LocalDate, to: LocalDate, apply: (LocalDate, LocalDate)->Unit, switch: (Boolean)->Unit,
     settings: ()->Unit, back: ()->Unit, jump: (Long?)->Unit) {
     val context = LocalContext.current
@@ -65,7 +65,7 @@ internal fun AnalysisScreen(data: BatteryData?, days: List<TrendDay>, capacity: 
     val scope = rememberCoroutineScope()
     val timeline = data?.timeline
     val peak = remember(timeline) { timeline?.points?.filter { it.mode==Mode.OUT }?.minByOrNull { it.watts } }
-    val summary = remember(data,days,capacity,trend,from,to) {
+    val base = remember(data,days,capacity,trend,from,to,boundary) {
         if (trend) {
             val count = to.toEpochDay()-from.toEpochDay()+1
             val current = days.filter { it.d in from.toString()..to.toString() && !it.legacyUtc }
@@ -77,7 +77,7 @@ internal fun AnalysisScreen(data: BatteryData?, days: List<TrendDay>, capacity: 
             }
             if (current.isEmpty()) "" else "本期 $from — $to\n"+describe(current)+
                 "\n对比期 ${from.minusDays(count)} — ${from.minusDays(1)}\n"+
-                if (previous.size.toLong()==count && current.size==previous.size && (previous+current).all { it.coverageMinutes>=1368 })
+                if ((boundary == null || boundary.day() !in from.minusDays(count)..to) && previous.size.toLong()==count && current.size==previous.size && (previous+current).all { it.coverageMinutes>=1368 })
                     describe(previous) else "覆盖不足，不做环比。"
         } else if (timeline == null || timeline.points.isEmpty()) "" else {
             val total = timeline.slice().getValue(Mode.ALL)
@@ -89,6 +89,8 @@ internal fun AnalysisScreen(data: BatteryData?, days: List<TrendDay>, capacity: 
                 "\n稳定效率 ${summary.stableEff.show("%")}（${summary.stableSamples} 条），峰温 ${summary.maxT}℃，≥40℃ ${total.hot[0].elapsed()}。"
         }
     }
+    val summary = if (boundary == null || base.isEmpty()) base else
+        "已确认换电时间 ${LogTime.formatFull(boundary)}（UTC+8）。换电日可能含新旧数据，不跨换电点推断衰减或比较循环增量。近期满电容量仅取换电后，耗电按选区统计。\n"+base
     var confirm by remember(summary) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var report by rememberSaveable(summary) { mutableStateOf("") }

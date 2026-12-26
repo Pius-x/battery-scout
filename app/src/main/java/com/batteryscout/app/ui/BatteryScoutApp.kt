@@ -175,17 +175,30 @@ fun BatteryScoutApp(viewModel: BatteryViewModel) {
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                val data = state.data
+                val raw = state.data
+                val boundary = state.replacement
+                val comparison = remember(raw, boundary) {
+                    raw?.timeline?.let { timeline ->
+                        boundary?.let { com.batteryscout.app.data.BatteryAnalyzer.compareBatteries(timeline, it) }
+                    }
+                }
+                val data = remember(raw, comparison) {
+                    val current = comparison?.second
+                    if (raw == null || current == null) raw else raw.copy(summary = raw.summary.copy(
+                        fcc = current.fcc, fullEvents = current.fullEvents, internalResist = current.reference,
+                        resistSamples = current.samples, reliableResistSamples = current.reliable,
+                    ))
+                }
                 when {
                     analysis -> pages.SaveableStateProvider("analysis:${state.logDir}") {
-                        AnalysisScreen(data,days,state.designCapacity,aiTrend,start,end,applyDates,{aiTrend=it},
+                        AnalysisScreen(data,boundary,days,state.designCapacity,aiTrend,start,end,applyDates,{aiTrend=it},
                             { closeAnalysis();tabName=MainTab.SETTINGS.name },{ closeAnalysis() }) { time ->
                             analysis=false;aiJump=true;jump=time;generation++;sessionId=null;pane=0
                             tabName=if(time==null) MainTab.TREND.name else MainTab.CHARGE.name
                         }
                     }
                     currentTab == MainTab.TREND && days.isNotEmpty() -> pages.SaveableStateProvider("trend:${state.logDir}:$aiJump") {
-                        DailyScreen(days,state.designCapacity,start,end,applyDates,{openAnalysis(true)},aiJump)
+                        DailyScreen(days,state.designCapacity,start,end,applyDates,{openAnalysis(true)},aiJump,boundary)
                     }
                     currentTab == MainTab.SETTINGS -> pages.SaveableStateProvider("settings") {
                         SettingsScreen(
@@ -216,7 +229,7 @@ fun BatteryScoutApp(viewModel: BatteryViewModel) {
                     )
                     data == null -> StartView(currentTab, state.loading) { showDirSheet = true }
                     currentTab == MainTab.OVERVIEW -> pages.SaveableStateProvider("overview:${state.logDir}") {
-                        OverviewV3(data,state.designCapacity,{tabName=MainTab.SETTINGS.name},{viewModel.refresh()},{openAnalysis(false)}) {
+                        OverviewV3(data,state.designCapacity,boundary,comparison,viewModel::markReplacement,{tabName=MainTab.SETTINGS.name},{viewModel.refresh()},{openAnalysis(false)}) {
                             sessionId=it?.start
                             pane=1
                             generation++

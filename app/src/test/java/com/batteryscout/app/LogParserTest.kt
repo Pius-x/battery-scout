@@ -30,6 +30,48 @@ class LogParserTest {
         "[2026-12-21 01:57:16][2165879][mpower][charger] usb_in = 1, wls_in = 0"
 
     @Test
+    fun replacementSeparatesReadingsAndRejectsTransientReset() {
+        val seed = LogParser.parseLine(fuelGaugeLine) as FuelGaugeSample
+        val old = seed.copy(status = "Full", uiSoc = 100, remainingCap = 2900)
+        val fresh = seed.copy(epochSec = seed.epochSec + 30, cycle = 0, status = "Discharging", uiSoc = 37)
+        val next = fresh.copy(epochSec = fresh.epochSec + 120, uiSoc = 36)
+        val timeline = com.batteryscout.app.data.Timeline(
+            listOf(old, fresh, next), emptyMap(), emptyList(), old.epochSec, next.epochSec
+        )
+        val analyzer = com.batteryscout.app.data.BatteryAnalyzer
+        assertNull(analyzer.replacementCandidate(timeline.copy(points = listOf(old, fresh, next.copy(cycle = old.cycle)))))
+        assertEquals(fresh.epochSec, analyzer.replacementCandidate(timeline))
+        val (before, after) = analyzer.compareBatteries(timeline, fresh.epochSec)
+        assertEquals(2900, before.fcc)
+        assertEquals(0, after.fullEvents)
+        assertEquals(120L, after.dischargeSeconds)
+        assertEquals(30.0, after.drain!!, 0.001)
+        assertEquals(3, timeline.points.size)
+    }
+
+    @Test
+    fun parsesSpacePaddedIdsAfterRestart() {
+        val line = fuelGaugeLine.replace("[2165884]", "[   62]").replace("cycle=1310", "cycle=0")
+        val sample = LogParser.parseLine(line) as FuelGaugeSample
+        assertEquals(62L, sample.pid)
+        assertEquals(0, sample.cycle)
+        assertEquals(sample.epochSec, LogParser.eventTime(line))
+        assertEquals(6124L, (LogParser.parseLine(chgUsbLine.replace("[2165884]", "[ 6124]")) as ChgUsbSample).pid)
+        assertEquals(7L, (LogParser.parseLine(chargerLine.replace("[2165879]", "[    7]")) as ChargerEvent).pid)
+        assertNull(LogParser.parseLine(line.replace("[   62]", "[     ]")))
+        assertNull(LogParser.parseLine(line.replace("[   62]", "[ 6 2]")))
+    }
+
+    @Test
+    fun skipsUninitializedGaugeButKeepsZeroCycleReading() {
+        val boot = "[2026-12-25 15:28:21][   62][mpower][fuelgauge] " +
+            "<ui_soc=0><status=Unknown><health=Unknown><ibat=0><vbat=0><tbat=0>" +
+            "<remaining_cap=0><cycle=0><TTF=0><TTE=0><lpd_en=0><lpd_sta=0>"
+        assertNull(LogParser.parseLine(boot))
+        assertNotNull(LogParser.parseLine(boot.replace("vbat=0", "vbat=3809000")))
+    }
+
+    @Test
     fun parsesFuelGaugeLine() {
         val entry = LogParser.parseLine(fuelGaugeLine)
         assertTrue(entry is FuelGaugeSample)

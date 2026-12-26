@@ -29,7 +29,7 @@ class LogSync(private val context: Context, private val store: SettingsStore) {
     private val repository = LogRepository(context, store)
 
     // 缓存仅保存应用自己生成的分析结果，不从授权目录反序列化对象。
-    private val cache by lazy { AtomicFile(File(context.cacheDir, "analysis-v4")) }
+    private val cache by lazy { AtomicFile(File(context.cacheDir, "analysis-v5")) }
 
     suspend fun cached(source: String): LoadedLogs? = withContext(Dispatchers.IO) {
         lock.withLock {
