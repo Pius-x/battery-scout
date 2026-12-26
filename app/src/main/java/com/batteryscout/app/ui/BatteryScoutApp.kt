@@ -190,8 +190,8 @@ fun BatteryScoutApp(viewModel: BatteryViewModel) {
                     ))
                 }
                 when {
-                    analysis -> pages.SaveableStateProvider("analysis:${state.logDir}") {
-                        AnalysisScreen(data,boundary,days,state.designCapacity,aiTrend,start,end,applyDates,{aiTrend=it},
+                    analysis -> pages.SaveableStateProvider("analysis:${state.source}") {
+                        AnalysisScreen(viewModel,state.source,data,boundary,days,state.designCapacity,aiTrend,start,end,applyDates,{aiTrend=it},
                             { closeAnalysis();tabName=MainTab.SETTINGS.name },{ closeAnalysis() }) { time ->
                             analysis=false;aiJump=true;jump=time;generation++;sessionId=null;pane=0
                             tabName=if(time==null) MainTab.TREND.name else MainTab.CHARGE.name

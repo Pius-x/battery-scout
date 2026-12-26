@@ -204,6 +204,7 @@ internal fun OverviewV3(data: BatteryData, capacity: Int, boundary: Long?,
             item { Hint("没有有效电池采样") }
             return@LazyColumn
         }
+        item { EnduranceCard(timeline,boundary) }
         val latest = timeline.points.last()
         item {
             Panel {

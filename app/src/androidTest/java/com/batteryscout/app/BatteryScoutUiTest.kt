@@ -264,7 +264,7 @@ class BatteryScoutUiTest {
 
     @Test
     fun overviewTrustAndExpandableThresholds() {
-        composeRule.onNodeWithText("初步估算", substring = true).assertExists()
+        composeRule.onNodeWithText("1 次有效满电 · 初步估算").assertExists()
         composeRule.onNodeWithText("超高循环",substring=true).assertExists()
         clickTab("tab_SETTINGS")
         composeRule.onNodeWithText("阈值参考 ▾").performScrollTo().performClick()

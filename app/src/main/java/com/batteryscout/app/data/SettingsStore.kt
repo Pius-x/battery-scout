@@ -21,6 +21,7 @@ import com.batteryscout.app.data.model.TrendDay
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import org.json.JSONArray
+import org.json.JSONObject
 
 private const val DATASTORE_NAME = "battery_scout_settings"
 
@@ -32,6 +33,13 @@ private val Context.batteryScoutDataStore: DataStore<Preferences> by preferences
  * 对外暴露 [settings] StateFlow，以及 suspend 更新方法。
  */
 class SettingsStore(context: Context, scope: CoroutineScope) {
+    data class SavedAiReport(
+        val trend: Boolean,
+        val range: String,
+        val createdAt: String,
+        val markdown: String,
+        val offline: Boolean = false,
+    )
     /** 设置项快照。 */
     data class Settings(
         val designCapacity: Int = SettingsStore.DEFAULT_DESIGN_CAPACITY,
@@ -150,6 +158,35 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
     /** 开关后台采集。 */
     suspend fun setSyncOn(value: Boolean) {
         dataStore.edit { prefs -> prefs[SYNC_ON_KEY] = value }
+    }
+
+    private fun reports(json: String?): List<SavedAiReport> {
+        if (json == null) return emptyList()
+        val rows = JSONArray(json)
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            SavedAiReport(row.getBoolean("trend"), row.getString("range"), row.getString("createdAt"),
+                row.getString("markdown"), row.optBoolean("offline"))
+        }
+    }
+
+    fun aiReports(source: String, trend: Boolean) = dataStore.data.map {
+        reports(it[reportKey(source, trend)])
+    }
+
+    private fun reportKey(source: String, trend: Boolean) = stringPreferencesKey("ai:$trend:$source")
+
+    suspend fun saveAiReport(source: String, report: SavedAiReport) {
+        require(report.markdown.isNotBlank())
+        val key = reportKey(source, report.trend)
+        dataStore.edit { prefs ->
+            val output = JSONArray()
+            (listOf(report) + reports(prefs[key]).take(2)).forEach { item ->
+                output.put(JSONObject().put("trend", item.trend).put("range", item.range)
+                    .put("createdAt", item.createdAt).put("markdown", item.markdown).put("offline", item.offline))
+            }
+            prefs[key] = output.toString()
+        }
     }
 
     companion object {

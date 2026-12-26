@@ -1,6 +1,9 @@
 package com.batteryscout.app.ui
 
 import android.app.Application
+import com.batteryscout.app.data.DeepSeek
+import com.batteryscout.app.data.AnalysisFailure
+import com.batteryscout.app.data.LogTime
 import android.net.Uri
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
@@ -207,6 +210,28 @@ class BatteryViewModel(
         true
     } catch (_: java.io.IOException) {
         false
+    }
+
+    private val analyzing = MutableStateFlow(false)
+    val analysisBusy = analyzing.asStateFlow()
+    fun reports(source: String, trend: Boolean) = store.aiReports(source, trend)
+
+    fun analyze(source: String, trend: Boolean, range: String, summary: String, preview: String?) {
+        if (!analyzing.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                val body = preview ?: DeepSeek(getApplication()).explain(summary)
+                if (body.isBlank()) throw AnalysisFailure("没有收到报告，请重试")
+                val time = java.time.LocalDateTime.now(LogTime.zone).withNano(0).toString().replace('T',' ')
+                store.saveAiReport(source, SettingsStore.SavedAiReport(trend, range, time, body, preview != null))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                messages.send(if (error is AnalysisFailure) error.message.orEmpty() else "分析或保存失败，请检查网络和本机存储后重试")
+            } finally {
+                analyzing.value = false
+            }
+        }
     }
 
     fun markReplacement(time: Long?) {
